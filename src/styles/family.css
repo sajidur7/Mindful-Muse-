@@ -1,0 +1,285 @@
+/* Mindful Muse — Family design system (warm cream canvas, Fraunces + Inter) */
+
+:root {
+  /* Family palette */
+  --color-warm-canvas: #fbfaf9;
+  --color-stone-surface: #f2f0ed;
+  --color-parchment-card: #f8f7f4;
+  --color-graphite: #474645;
+  --color-charcoal-primary: #343433;
+  --color-midnight: #121212;
+  --color-obsidian: #000000;
+  --color-ash: #848281;
+  --color-fog: #c6c6c6;
+  --color-smoke: #a7a7a7;
+  --color-pepper: #282624;
+  --color-ember-orange: #ff3e00;
+  --color-meadow-green: #00ca48;
+  --color-sky-blue: #0090ff;
+  --color-sunburst-yellow: #ffbb26;
+  --color-deep-amber: #d48f00;
+  --color-ocean-blue: #0086fc;
+  --color-ice-blue: #64c6ff;
+  --color-spearmint: #00c978;
+  --color-flamingo: #ff58ae;
+  --color-violet-pop: #9f4fff;
+  --color-coral-red: #ff2b3a;
+  --color-valid-green: #00c454;
+  --color-cream-pill: #f6f4ef;
+
+  /* cu-* aliases — backward compatible with existing components */
+  --cu-brand: var(--color-ember-orange);
+  --cu-brand-hover: #e03600;
+  --cu-signal: var(--color-sky-blue);
+  --cu-ultra: var(--color-ocean-blue);
+
+  --cu-ink: var(--color-charcoal-primary);
+  --cu-charcoal: var(--color-graphite);
+  --cu-slate: var(--color-ash);
+  --cu-on-carbon: #ffffff;
+  --cu-on-brand: #ffffff;
+  --cu-on-dark: #ffffff;
+  --cu-on-dark-soft: var(--color-fog);
+
+  --cu-canvas: var(--color-warm-canvas);
+  --cu-white: #ffffff;
+  --cu-paper: var(--color-parchment-card);
+  --cu-linen: var(--color-stone-surface);
+  --cu-cloud: var(--color-stone-surface);
+  --cu-carbon: var(--color-midnight);
+  --cu-carbon-hover: var(--color-charcoal-primary);
+  --cu-carbon-disabled: var(--color-stone-surface);
+
+  --cu-success: var(--color-valid-green);
+  --cu-warning: var(--color-deep-amber);
+  --cu-error: var(--color-coral-red);
+
+  /* Spacing */
+  --cu-space-xxs: 4px;
+  --cu-space-xs: 8px;
+  --cu-space-sm: 12px;
+  --cu-space-md: 16px;
+  --cu-space-lg: 32px;
+  --cu-space-xl: 48px;
+  --cu-space-xxl: 80px;
+  --cu-space-section: 120px;
+
+  /* Radius */
+  --cu-radius-btn: 32px;
+  --cu-radius-card: 10px;
+  --cu-radius-input: 10px;
+  --cu-radius-pill: 32px;
+
+  /* Shadows — inset stone border on cards */
+  --cu-shadow-inset: color(display-p3 0.94902 0.941176 0.929412) 0px 0px 0px 1px inset;
+  --cu-shadow-nav: rgba(0, 0, 0, 0.04) 0px 0px 0px 1px;
+  --cu-shadow-btn: none;
+  --cu-shadow-card: var(--cu-shadow-inset);
+  --cu-shadow-focus: 0 0 0 3px rgba(255, 62, 0, 0.15);
+  --cu-shadow-lg: rgba(0, 0, 0, 0.15) 0px 0px 24px 0px;
+  --cu-shadow-hover: rgba(0, 0, 0, 0.04) 0px 1px 6px 0px, rgba(0, 0, 0, 0.05) 0px 0px 24px 0px;
+
+  /* Typography */
+  --cu-font-display: 'Fraunces', Georgia, 'Times New Roman', serif;
+  --cu-font-body: 'Inter', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --cu-font-label: 'Inter', ui-sans-serif, system-ui, sans-serif;
+  --cu-font-mono: 'Inter', ui-sans-serif, system-ui, sans-serif;
+
+  --cu-max-width: 1200px;
+}
+
+.cu-canvas {
+  background-color: var(--cu-canvas);
+  color: var(--cu-charcoal);
+}
+
+.cu-hero {
+  background: var(--cu-canvas);
+  color: var(--cu-ink);
+}
+
+.cu-hero-dark {
+  background: var(--color-midnight);
+  color: var(--cu-on-dark);
+}
+
+.cu-card {
+  background: var(--cu-white);
+  border-radius: var(--cu-radius-card);
+  padding: var(--cu-space-lg);
+  border: none;
+  box-shadow: var(--cu-shadow-inset);
+}
+
+.cu-feature-card {
+  background: var(--cu-paper);
+  border-radius: 12px;
+  padding: var(--cu-space-lg);
+  border: none;
+  box-shadow: none;
+}
+
+.cu-panel {
+  background: var(--cu-white);
+  border-radius: var(--cu-radius-card);
+  border: none;
+  box-shadow: var(--cu-shadow-inset);
+}
+
+.cu-body {
+  font-family: var(--cu-font-body);
+  font-weight: 400;
+  font-size: 15px;
+  line-height: 1.47;
+  letter-spacing: -0.02px;
+  color: var(--cu-charcoal);
+}
+
+.cu-display {
+  font-family: var(--cu-font-display);
+  font-weight: 500;
+  letter-spacing: -0.031em;
+  color: var(--cu-ink);
+}
+
+.cu-heading {
+  font-family: var(--cu-font-display);
+  font-weight: 500;
+  font-size: clamp(2rem, 3vw + 1rem, 2.75rem);
+  line-height: 1.09;
+  letter-spacing: -0.031em;
+  color: var(--cu-ink);
+}
+
+.cu-eyebrow {
+  font-family: var(--cu-font-body);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: -0.12px;
+  text-transform: uppercase;
+  color: var(--cu-slate);
+}
+
+.cu-btn-brand {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--cu-space-xs);
+  background: var(--cu-carbon);
+  color: var(--cu-on-carbon);
+  font-family: var(--cu-font-body);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1;
+  padding: 10px 18px;
+  border-radius: var(--cu-radius-btn);
+  border: none;
+  cursor: pointer;
+  transition: background 0.2s ease;
+  text-decoration: none;
+}
+
+.cu-btn-brand:hover {
+  background: var(--cu-carbon-hover);
+}
+
+.cu-btn-ghost {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--cu-space-xs);
+  background: var(--color-cream-pill);
+  color: var(--cu-carbon);
+  font-family: var(--cu-font-body);
+  font-size: 14px;
+  font-weight: 500;
+  padding: 10px 18px;
+  border: none;
+  border-radius: var(--cu-radius-btn);
+  cursor: pointer;
+  transition: background 0.2s ease;
+  text-decoration: none;
+}
+
+.cu-btn-ghost:hover {
+  background: var(--cu-linen);
+}
+
+.cu-input {
+  background: var(--cu-white);
+  border: 1px solid var(--cu-cloud);
+  border-radius: var(--cu-radius-input);
+  padding: 10px 14px;
+  height: 40px;
+  font-family: var(--cu-font-body);
+  font-size: 15px;
+  font-weight: 400;
+  color: var(--cu-charcoal);
+}
+
+.cu-input:focus {
+  outline: none;
+  border-color: var(--cu-charcoal);
+  box-shadow: var(--cu-shadow-focus);
+}
+
+.cu-nav-active {
+  background: var(--cu-paper);
+  color: var(--cu-ink);
+  font-weight: 600;
+}
+
+.cu-footer {
+  background: var(--cu-canvas);
+  color: var(--cu-slate);
+  border-top: 1px solid var(--cu-cloud);
+}
+
+.cu-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 12px;
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 500;
+  background: var(--cu-paper);
+  color: var(--cu-charcoal);
+}
+
+.cu-badge-brand {
+  background: var(--cu-paper);
+  color: var(--cu-brand);
+  font-family: var(--cu-font-body);
+  font-size: 12px;
+  letter-spacing: -0.12px;
+  text-transform: uppercase;
+}
+
+.cu-cta-brand {
+  background: var(--color-midnight);
+  color: var(--cu-on-dark);
+  border-radius: 24px;
+  padding: 64px 32px;
+}
+
+.cu-cta-dark {
+  background: var(--color-midnight);
+  color: var(--cu-on-dark);
+  border-radius: 24px;
+  padding: 64px 32px;
+}
+
+.cu-check {
+  color: var(--color-meadow-green);
+  flex-shrink: 0;
+}
+
+.cu-link-accent {
+  color: var(--cu-brand);
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.cu-link-accent:hover {
+  color: var(--cu-brand-hover);
+}

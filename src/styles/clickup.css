@@ -1,0 +1,257 @@
+/* Mindful Muse — ClickUp design system tokens */
+
+:root {
+  /* Brand & accent */
+  --cu-brand: #7b68ee;
+  --cu-brand-hover: #6647f0;
+  --cu-signal: #0091ff;
+  --cu-ultra: #6647f0;
+
+  /* Text */
+  --cu-ink: #090c1d;
+  --cu-charcoal: #292d34;
+  --cu-slate: #646464;
+  --cu-on-carbon: #ffffff;
+  --cu-on-brand: #ffffff;
+  --cu-on-dark: #ffffff;
+  --cu-on-dark-soft: #a8aab4;
+
+  /* Surfaces */
+  --cu-white: #ffffff;
+  --cu-paper: #f8f9fa;
+  --cu-linen: #e9ebf0;
+  --cu-cloud: #e8e8e8;
+  --cu-carbon: #202023;
+  --cu-carbon-hover: #292d34;
+  --cu-carbon-disabled: #e8e8e8;
+
+  /* Semantic */
+  --cu-success: #22c55e;
+  --cu-warning: #f59e0b;
+  --cu-error: #ef4444;
+
+  /* Spacing */
+  --cu-space-xxs: 4px;
+  --cu-space-xs: 8px;
+  --cu-space-sm: 12px;
+  --cu-space-md: 16px;
+  --cu-space-lg: 24px;
+  --cu-space-xl: 32px;
+  --cu-space-xxl: 48px;
+  --cu-space-section: 80px;
+
+  /* Radius */
+  --cu-radius-btn: 9px;
+  --cu-radius-card: 12px;
+  --cu-radius-input: 9px;
+  --cu-radius-pill: 54px;
+
+  /* Shadows */
+  --cu-shadow-btn: rgba(13, 21, 48, 0.04) 0 4px 4px;
+  --cu-shadow-card: 0 1px 3px rgba(9, 12, 29, 0.06), 0 1px 2px rgba(9, 12, 29, 0.04);
+  --cu-shadow-focus: 0 0 0 3px rgba(123, 104, 238, 0.2);
+
+  /* Typography */
+  --cu-font-display: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --cu-font-body: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --cu-font-label: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --cu-font-mono: 'JetBrains Mono', ui-monospace, monospace;
+
+  /* Layout */
+  --cu-max-width: 1200px;
+}
+
+/* Page canvas */
+.cu-canvas {
+  background-color: var(--cu-white);
+  color: var(--cu-charcoal);
+}
+
+/* Hero */
+.cu-hero {
+  background: var(--cu-white);
+  color: var(--cu-ink);
+}
+
+.cu-hero-dark {
+  background: var(--cu-ink);
+  color: var(--cu-on-dark);
+}
+
+/* Cards */
+.cu-card {
+  background: var(--cu-white);
+  border-radius: var(--cu-radius-card);
+  padding: var(--cu-space-lg);
+  border: 1px solid var(--cu-cloud);
+  box-shadow: var(--cu-shadow-card);
+}
+
+.cu-feature-card {
+  background: var(--cu-paper);
+  border-radius: var(--cu-radius-card);
+  padding: var(--cu-space-lg);
+  border: 1px solid var(--cu-cloud);
+  box-shadow: var(--cu-shadow-card);
+}
+
+.cu-panel {
+  background: var(--cu-white);
+  border-radius: var(--cu-radius-card);
+  border: 1px solid var(--cu-cloud);
+  box-shadow: var(--cu-shadow-card);
+}
+
+/* Typography */
+.cu-body {
+  font-family: var(--cu-font-body);
+  font-weight: 400;
+  font-size: 16px;
+  line-height: 1.55;
+  color: var(--cu-charcoal);
+}
+
+.cu-display {
+  font-family: var(--cu-font-display);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--cu-ink);
+}
+
+.cu-heading {
+  font-family: var(--cu-font-display);
+  font-weight: 800;
+  font-size: clamp(2rem, 3vw + 1rem, 3rem);
+  line-height: 1.1;
+  letter-spacing: -0.03em;
+  color: var(--cu-ink);
+}
+
+.cu-eyebrow {
+  font-family: var(--cu-font-mono);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--cu-slate);
+}
+
+/* Buttons */
+.cu-btn-brand {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--cu-space-xs);
+  background: var(--cu-brand);
+  color: var(--cu-on-brand);
+  font-family: var(--cu-font-body);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1;
+  padding: 9px 18px;
+  border-radius: var(--cu-radius-btn);
+  border: none;
+  cursor: pointer;
+  transition: background 0.15s ease;
+  text-decoration: none;
+  box-shadow: var(--cu-shadow-btn);
+}
+
+.cu-btn-brand:hover {
+  background: var(--cu-brand-hover);
+}
+
+.cu-btn-ghost {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--cu-space-xs);
+  background: transparent;
+  color: var(--cu-charcoal);
+  font-family: var(--cu-font-body);
+  font-size: 14px;
+  font-weight: 500;
+  padding: 9px 18px;
+  border: none;
+  border-radius: var(--cu-radius-btn);
+  cursor: pointer;
+  transition: background 0.15s ease;
+  text-decoration: none;
+}
+
+.cu-btn-ghost:hover {
+  background: var(--cu-paper);
+}
+
+/* Inputs */
+.cu-input {
+  background: var(--cu-white);
+  border: 1px solid var(--cu-cloud);
+  border-radius: var(--cu-radius-input);
+  padding: 10px 14px;
+  height: 40px;
+  font-family: var(--cu-font-body);
+  font-size: 16px;
+  font-weight: 400;
+  color: var(--cu-ink);
+}
+
+.cu-input:focus {
+  outline: none;
+  border-color: var(--cu-brand);
+  box-shadow: var(--cu-shadow-focus);
+}
+
+/* Sidebar active state */
+.cu-nav-active {
+  background: rgba(123, 104, 238, 0.1);
+  color: var(--cu-brand);
+}
+
+/* Footer */
+.cu-footer {
+  background: var(--cu-ink);
+  color: var(--cu-on-dark-soft);
+}
+
+/* Badge */
+.cu-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 12px;
+  border-radius: var(--cu-radius-pill);
+  font-size: 13px;
+  font-weight: 500;
+  background: var(--cu-paper);
+  color: var(--cu-charcoal);
+}
+
+.cu-badge-brand {
+  background: var(--cu-brand);
+  color: var(--cu-on-brand);
+  font-family: var(--cu-font-mono);
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+/* CTA band */
+.cu-cta-brand {
+  background: var(--cu-brand);
+  color: var(--cu-on-brand);
+  border-radius: var(--cu-radius-card);
+  padding: 64px;
+}
+
+.cu-cta-dark {
+  background: var(--cu-ink);
+  color: var(--cu-on-dark);
+  border-radius: var(--cu-radius-card);
+  padding: 64px;
+}
+
+/* Checklist motif */
+.cu-check {
+  color: var(--cu-brand);
+  flex-shrink: 0;
+}

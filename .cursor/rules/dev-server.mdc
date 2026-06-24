@@ -1,0 +1,24 @@
+---
+description: Keep the Mindful Muse dev server running across agent edits
+globs:
+alwaysApply: true
+---
+
+# Dev server — do not restart unnecessarily
+
+Mindful Muse uses **Vite HMR** (port 8090) for the React frontend and **`tsx watch`** for the Express API (port 3002). Code changes reload automatically.
+
+## Rules for agents
+
+- After code changes, **do NOT** restart `npm run dev` unless:
+  - The server crashed or is unreachable on http://localhost:8090 or http://localhost:3002
+  - `package.json` scripts or dependencies changed (new install required)
+  - The user explicitly asks to restart
+- Prefer editing files in place; Vite and tsx watch handle reloads.
+- If the dev server is not running, start it with `npm run dev:background` (detached, logs to `.dev-server.log`) or `npm run dev` in a persistent terminal.
+- **Do not kill** a healthy dev server at the end of a task.
+
+## URLs
+
+- App: http://localhost:8090/
+- Health: http://localhost:8090/local-api/health

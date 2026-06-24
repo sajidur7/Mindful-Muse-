@@ -1,0 +1,309 @@
+/* Mindful Muse — Gleap design system (editorial serif + pastel SaaS) */
+
+:root {
+  /* Gleap palette */
+  --color-obsidian: #000000;
+  --color-graphite: #333333;
+  --color-slate: #7b7b7b;
+  --color-mist: #bcbcbc;
+  --color-silver: #d6d6d6;
+  --color-bone: #f5f2f0;
+  --color-paper: #ffffff;
+  --color-lilac-bloom: #f1ccff;
+  --color-sky-veil: #91e0ff;
+  --gradient-lilac-frame: linear-gradient(135deg, #f1ccff 0%, #c89cd9 50%, #e8d4f5 100%);
+  --gradient-highlight: linear-gradient(135deg, #f1ccff, #c89cd9);
+
+  --color-success: #16a34a;
+  --color-warning: #d97706;
+  --color-error: #dc2626;
+
+  /* cu-* aliases — backward compatible */
+  --cu-brand: var(--color-lilac-bloom);
+  --cu-brand-hover: #e8b8f5;
+  --cu-signal: var(--color-sky-veil);
+  --cu-ultra: var(--color-lilac-bloom);
+
+  --cu-ink: var(--color-obsidian);
+  --cu-charcoal: var(--color-graphite);
+  --cu-slate: var(--color-slate);
+  --cu-on-carbon: var(--color-paper);
+  --cu-on-brand: var(--color-obsidian);
+  --cu-on-dark: var(--color-paper);
+  --cu-on-dark-soft: var(--color-slate);
+
+  --cu-canvas: var(--color-paper);
+  --cu-white: var(--color-paper);
+  --cu-paper: var(--color-bone);
+  --cu-linen: var(--color-bone);
+  --cu-cloud: var(--color-silver);
+  --cu-carbon: var(--color-obsidian);
+  --cu-carbon-hover: var(--color-graphite);
+  --cu-carbon-disabled: var(--color-bone);
+
+  --cu-success: var(--color-success);
+  --cu-warning: var(--color-warning);
+  --cu-error: var(--color-error);
+
+  /* Spacing */
+  --cu-space-xxs: 4px;
+  --cu-space-xs: 8px;
+  --cu-space-sm: 12px;
+  --cu-space-md: 16px;
+  --cu-space-lg: 24px;
+  --cu-space-xl: 32px;
+  --cu-space-xxl: 48px;
+  --cu-space-section: 80px;
+
+  /* Radius */
+  --cu-radius-btn: 10px;
+  --cu-radius-card: 24px;
+  --cu-radius-card-lg: 42px;
+  --cu-radius-input: 10px;
+  --cu-radius-pill: 32px;
+  --cu-radius-badge: 10px;
+
+  /* Shadows */
+  --cu-shadow-inset: none;
+  --cu-shadow-nav: none;
+  --cu-shadow-btn: rgba(16, 24, 40, 0.05) 0px 1px 2px 0px;
+  --cu-shadow-card: rgba(0, 0, 0, 0.04) 0px 8px 16px 0px;
+  --cu-shadow-focus: 0 0 0 3px rgba(241, 204, 255, 0.6);
+  --cu-shadow-lg: rgba(0, 0, 0, 0.04) 0px 8px 16px 0px;
+  --cu-shadow-hover: rgba(0, 0, 0, 0.06) 0px 12px 24px 0px;
+  --cu-shadow-dropdown: rgba(0, 0, 0, 0.04) 0px 8px 16px 0px;
+
+  /* Typography */
+  --cu-font-display: 'Playfair Display', Georgia, 'Times New Roman', serif;
+  --cu-font-body: 'Inter', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --cu-font-label: 'Inter', ui-sans-serif, system-ui, sans-serif;
+  --cu-font-mono: ui-monospace, 'SF Mono', monospace;
+
+  --cu-max-width: 1200px;
+}
+
+.cu-canvas {
+  background-color: var(--cu-canvas);
+  color: var(--cu-charcoal);
+}
+
+.cu-hero {
+  background: var(--cu-canvas);
+  color: var(--cu-ink);
+}
+
+.cu-hero-dark {
+  background: var(--color-obsidian);
+  color: var(--cu-on-dark);
+}
+
+.cu-card {
+  background: var(--cu-white);
+  border-radius: var(--cu-radius-card);
+  padding: var(--cu-space-lg);
+  border: 1px solid var(--cu-cloud);
+  box-shadow: var(--cu-shadow-card);
+}
+
+.cu-feature-card {
+  background: var(--cu-white);
+  border-radius: var(--cu-radius-card);
+  padding: var(--cu-space-lg);
+  border: 1px solid var(--cu-cloud);
+  box-shadow: var(--cu-shadow-card);
+}
+
+.cu-panel {
+  background: transparent;
+  border-radius: 0;
+  border: none;
+  box-shadow: none;
+  padding: 0;
+}
+
+.cu-body {
+  font-family: var(--cu-font-body);
+  font-weight: 400;
+  font-size: 16px;
+  line-height: 1.44;
+  color: var(--cu-charcoal);
+}
+
+.cu-display {
+  font-family: var(--cu-font-display);
+  font-weight: 400;
+  letter-spacing: normal;
+  color: var(--cu-ink);
+}
+
+.cu-heading {
+  font-family: var(--cu-font-display);
+  font-weight: 400;
+  font-size: clamp(2rem, 3vw + 1rem, 3.875rem);
+  line-height: 1.2;
+  letter-spacing: normal;
+  color: var(--cu-ink);
+}
+
+.cu-eyebrow {
+  font-family: var(--cu-font-body);
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  text-transform: none;
+  color: var(--cu-ink);
+}
+
+.gleap-tag-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 5px 12px;
+  border-radius: var(--cu-radius-badge);
+  background: var(--color-lilac-bloom);
+  color: var(--color-obsidian);
+  font-family: var(--cu-font-body);
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.gleap-tag-pill-bone {
+  background: var(--color-bone);
+}
+
+.cu-btn-brand {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--cu-space-xs);
+  background: var(--color-lilac-bloom);
+  color: var(--color-obsidian);
+  font-family: var(--cu-font-body);
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 1;
+  padding: 14px 20px;
+  border-radius: var(--cu-radius-btn);
+  border: none;
+  cursor: pointer;
+  transition: background 0.15s ease;
+  text-decoration: none;
+  box-shadow: var(--cu-shadow-btn);
+}
+
+.cu-btn-brand:hover {
+  background: var(--cu-brand-hover);
+}
+
+.cu-btn-ghost {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--cu-space-xs);
+  background: var(--color-obsidian);
+  color: var(--color-paper);
+  font-family: var(--cu-font-body);
+  font-size: 14px;
+  font-weight: 500;
+  padding: 10px 20px;
+  border: none;
+  border-radius: var(--cu-radius-btn);
+  cursor: pointer;
+  transition: background 0.15s ease;
+  text-decoration: none;
+  box-shadow: var(--cu-shadow-btn);
+}
+
+.cu-btn-ghost:hover {
+  background: var(--color-graphite);
+}
+
+.cu-input {
+  background: var(--cu-white);
+  border: 1px solid var(--cu-cloud);
+  border-radius: var(--cu-radius-input);
+  padding: 10px 14px;
+  height: 44px;
+  font-family: var(--cu-font-body);
+  font-size: 16px;
+  font-weight: 400;
+  color: var(--cu-ink);
+}
+
+.cu-input:focus {
+  outline: none;
+  border-color: var(--color-graphite);
+  box-shadow: var(--cu-shadow-focus);
+}
+
+.cu-nav-active {
+  background: var(--color-lilac-bloom);
+  color: var(--cu-ink);
+  font-weight: 500;
+}
+
+.cu-footer {
+  background: var(--cu-white);
+  color: var(--cu-slate);
+  border-top: 1px solid var(--cu-cloud);
+}
+
+.cu-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 5px 12px;
+  border-radius: var(--cu-radius-badge);
+  font-size: 13px;
+  font-weight: 500;
+  background: var(--color-bone);
+  color: var(--cu-ink);
+}
+
+.cu-badge-brand {
+  background: var(--color-lilac-bloom);
+  color: var(--cu-ink);
+  font-size: 13px;
+}
+
+.cu-cta-brand {
+  background: var(--gradient-highlight);
+  color: var(--cu-ink);
+  border-radius: var(--cu-radius-card);
+  padding: 64px 32px;
+}
+
+.cu-cta-dark {
+  background: var(--color-obsidian);
+  color: var(--cu-on-dark);
+  border-radius: var(--cu-radius-card);
+  padding: 64px 32px;
+}
+
+.cu-check {
+  color: var(--cu-ink);
+  flex-shrink: 0;
+}
+
+.cu-link-accent {
+  color: var(--cu-ink);
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.cu-link-accent:hover {
+  color: var(--cu-charcoal);
+}
+
+.gleap-product-frame {
+  padding: 16px;
+  border-radius: var(--cu-radius-card-lg);
+  background: var(--gradient-lilac-frame);
+  box-shadow: var(--cu-shadow-card);
+}
+
+.gleap-product-inner {
+  border-radius: var(--cu-radius-card);
+  background: var(--cu-white);
+  border: 1px solid var(--cu-cloud);
+  overflow: hidden;
+}

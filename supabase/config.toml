@@ -1,0 +1,27 @@
+project_id = "ssbgiukydgtkgohdexia"
+
+[auth]
+enabled = true
+site_url = "http://localhost:8090"
+additional_redirect_urls = ["http://localhost:8090", "http://127.0.0.1:8090"]
+
+[auth.email]
+enable_signup = true
+
+[functions.analyze-mood]
+verify_jwt = false
+
+[functions.generate-draw-word]
+verify_jwt = false
+
+[functions.generate-quiz]
+verify_jwt = false
+
+[functions.delete-user]
+verify_jwt = false
+
+[functions.weekly-reflection]
+verify_jwt = false
+
+[functions.send-risk-alert]
+verify_jwt = false

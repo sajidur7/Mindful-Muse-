@@ -1,0 +1,324 @@
+/* Mindful Muse — Stripe design system (violet horizon, Manrope as sohne-var substitute) */
+
+:root {
+  /* Stripe palette */
+  --color-electric-iris: #533afd;
+  --color-lumen-violet: #8087ff;
+  --color-midnight-ink: #061b31;
+  --color-steel: #50617a;
+  --color-slate: #64748d;
+  --color-pewter: #7d8ba4;
+  --color-fog: #3c4f69;
+  --color-mist: #e5edf5;
+  --color-snow: #f8fafd;
+  --color-paper: #ffffff;
+  --color-ember: #ff6118;
+  --color-solar: #ffbb00;
+  --color-periwinkle-tint: #e2e4ff;
+  --color-iris-glow: #d6d9fc;
+  --color-verdant: #81b81a;
+  --color-dawn-bloom: #f72df3;
+  --gradient-dawn-bloom: radial-gradient(circle, rgb(127, 125, 252), rgb(244, 75, 204) 33%, rgb(229, 237, 245) 66%);
+  --gradient-spectrum-veil: linear-gradient(90deg, rgb(114, 50, 241) 3.13%, rgb(251, 118, 250) 50%, rgb(255, 207, 94));
+  --gradient-text: linear-gradient(90deg, #533afd 0%, #50617a 100%);
+  --gradient-card-wash: linear-gradient(180deg, transparent 60%, rgba(255, 97, 24, 0.08) 75%, rgba(247, 45, 243, 0.12) 88%, rgba(83, 58, 253, 0.15) 100%);
+
+  /* Semantic */
+  --color-success: #16a34a;
+  --color-warning: #d97706;
+  --color-error: #dc2626;
+
+  /* cu-* aliases — backward compatible */
+  --cu-brand: var(--color-electric-iris);
+  --cu-brand-hover: #6b52ff;
+  --cu-signal: var(--color-lumen-violet);
+  --cu-ultra: var(--color-electric-iris);
+
+  --cu-ink: var(--color-midnight-ink);
+  --cu-charcoal: var(--color-steel);
+  --cu-slate: var(--color-slate);
+  --cu-on-carbon: #ffffff;
+  --cu-on-brand: #ffffff;
+  --cu-on-dark: #ffffff;
+  --cu-on-dark-soft: var(--color-pewter);
+
+  --cu-canvas: var(--color-mist);
+  --cu-white: var(--color-paper);
+  --cu-paper: var(--color-snow);
+  --cu-linen: var(--color-snow);
+  --cu-cloud: var(--color-mist);
+  --cu-carbon: var(--color-electric-iris);
+  --cu-carbon-hover: var(--cu-brand-hover);
+  --cu-carbon-disabled: var(--color-periwinkle-tint);
+
+  --cu-success: var(--color-success);
+  --cu-warning: var(--color-warning);
+  --cu-error: var(--color-error);
+
+  /* Spacing */
+  --cu-space-xxs: 4px;
+  --cu-space-xs: 8px;
+  --cu-space-sm: 12px;
+  --cu-space-md: 16px;
+  --cu-space-lg: 24px;
+  --cu-space-xl: 32px;
+  --cu-space-xxl: 48px;
+  --cu-space-section: 80px;
+
+  /* Radius — 4px discipline */
+  --cu-radius-btn: 4px;
+  --cu-radius-card: 4px;
+  --cu-radius-input: 4px;
+  --cu-radius-pill: 4px;
+
+  /* Shadows — no shadows on standard cards */
+  --cu-shadow-inset: none;
+  --cu-shadow-nav: none;
+  --cu-shadow-btn: none;
+  --cu-shadow-card: none;
+  --cu-shadow-focus: 0 0 0 3px rgba(83, 58, 253, 0.25);
+  --cu-shadow-lg: rgba(0, 0, 0, 0.2) 0px 0px 32px 8px;
+  --cu-shadow-hover: rgba(50, 50, 93, 0.12) 0px 16px 32px 0px;
+  --cu-shadow-dropdown: rgba(50, 50, 93, 0.12) 0px 16px 32px 0px;
+  --cu-shadow-sm: rgba(23, 23, 23, 0.06) 0px 3px 6px 0px;
+
+  /* Typography */
+  --cu-font-display: 'Manrope', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --cu-font-body: 'Manrope', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --cu-font-label: 'Manrope', ui-sans-serif, system-ui, sans-serif;
+  --cu-font-mono: ui-monospace, 'SF Mono', monospace;
+
+  --cu-max-width: 1200px;
+}
+
+.cu-canvas {
+  background-color: var(--cu-canvas);
+  color: var(--cu-charcoal);
+}
+
+.cu-hero {
+  background: var(--cu-canvas);
+  color: var(--cu-ink);
+}
+
+.cu-hero-dark {
+  background: var(--color-midnight-ink);
+  color: var(--cu-on-dark);
+}
+
+.cu-card {
+  background: var(--cu-white);
+  border-radius: var(--cu-radius-card);
+  padding: var(--cu-space-lg);
+  border: 1px solid var(--cu-cloud);
+  box-shadow: none;
+}
+
+.cu-feature-card {
+  background: var(--cu-white);
+  border-radius: var(--cu-radius-card);
+  padding: var(--cu-space-lg);
+  border: 1px solid var(--cu-cloud);
+  box-shadow: none;
+  position: relative;
+  overflow: hidden;
+}
+
+.cu-feature-card::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 0 0;
+  height: 40%;
+  background: var(--gradient-card-wash);
+  pointer-events: none;
+}
+
+.cu-panel {
+  background: transparent;
+  border-radius: 0;
+  border: none;
+  box-shadow: none;
+  padding: 0;
+}
+
+.cu-body {
+  font-family: var(--cu-font-body);
+  font-weight: 400;
+  font-size: 16px;
+  line-height: 1.5;
+  color: var(--cu-charcoal);
+  font-feature-settings: 'ss01' on, 'tnum' on;
+}
+
+.cu-display {
+  font-family: var(--cu-font-display);
+  font-weight: 300;
+  letter-spacing: -0.02em;
+  color: var(--cu-ink);
+}
+
+.cu-heading {
+  font-family: var(--cu-font-display);
+  font-weight: 300;
+  font-size: clamp(1.75rem, 3vw + 1rem, 2.125rem);
+  line-height: 1.15;
+  letter-spacing: -0.025em;
+  color: var(--cu-ink);
+}
+
+.cu-eyebrow {
+  font-family: var(--cu-font-body);
+  font-size: 12px;
+  font-weight: 400;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--cu-slate);
+}
+
+.stripe-gradient-text {
+  background: var(--gradient-text);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.cu-btn-brand {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--cu-space-xs);
+  background: var(--cu-brand);
+  color: var(--cu-on-brand);
+  font-family: var(--cu-font-body);
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 1;
+  padding: 12px 16px;
+  border-radius: var(--cu-radius-btn);
+  border: none;
+  cursor: pointer;
+  transition: background 0.15s ease;
+  text-decoration: none;
+}
+
+.cu-btn-brand:hover {
+  background: var(--cu-brand-hover);
+}
+
+.cu-btn-ghost {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--cu-space-xs);
+  background: transparent;
+  color: var(--cu-ink);
+  font-family: var(--cu-font-body);
+  font-size: 14px;
+  font-weight: 400;
+  padding: 12px 16px;
+  border: 1px solid var(--cu-ink);
+  border-radius: var(--cu-radius-btn);
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+  text-decoration: none;
+}
+
+.cu-btn-ghost:hover {
+  background: var(--cu-ink);
+  color: var(--cu-white);
+}
+
+.cu-input {
+  background: var(--cu-white);
+  border: 1px solid var(--cu-cloud);
+  border-radius: var(--cu-radius-input);
+  padding: 10px 14px;
+  height: 40px;
+  font-family: var(--cu-font-body);
+  font-size: 16px;
+  font-weight: 400;
+  color: var(--cu-ink);
+}
+
+.cu-input:focus {
+  outline: none;
+  border-color: var(--cu-brand);
+  box-shadow: var(--cu-shadow-focus);
+}
+
+.cu-nav-active {
+  background: var(--color-periwinkle-tint);
+  color: var(--cu-brand);
+  font-weight: 400;
+}
+
+.cu-footer {
+  background: var(--cu-white);
+  color: var(--cu-slate);
+  border-top: 1px solid var(--cu-cloud);
+}
+
+.cu-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 4px;
+  font-size: 12px;
+  font-weight: 400;
+  background: var(--color-periwinkle-tint);
+  color: var(--cu-ink);
+}
+
+.cu-badge-brand {
+  background: var(--color-periwinkle-tint);
+  color: var(--cu-brand);
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.cu-cta-brand {
+  background: var(--color-midnight-ink);
+  color: var(--cu-on-dark);
+  border-radius: var(--cu-radius-card);
+  padding: 64px 32px;
+}
+
+.cu-cta-dark {
+  background: var(--color-midnight-ink);
+  color: var(--cu-on-dark);
+  border-radius: var(--cu-radius-card);
+  padding: 64px 32px;
+}
+
+.cu-check {
+  color: var(--cu-brand);
+  flex-shrink: 0;
+}
+
+.cu-link-accent {
+  color: var(--cu-brand);
+  font-weight: 400;
+  text-decoration: none;
+}
+
+.cu-link-accent:hover {
+  color: var(--cu-brand-hover);
+}
+
+.stripe-hero-halo {
+  position: absolute;
+  top: -20%;
+  right: -10%;
+  width: min(60vw, 640px);
+  height: min(60vw, 640px);
+  background: var(--gradient-dawn-bloom);
+  filter: blur(40px);
+  opacity: 0.85;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.stripe-mockup-shadow {
+  box-shadow: var(--cu-shadow-lg);
+}

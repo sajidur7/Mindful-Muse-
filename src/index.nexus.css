@@ -1,0 +1,38 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
+
+@import './styles/clickup.css';
+@import './styles/nexus-design-tokens.css';
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+
+  body {
+    @apply bg-background text-foreground font-sans;
+    font-family: var(--cu-font-body);
+    background-color: var(--cu-white);
+    color: var(--cu-charcoal);
+  }
+
+  h1, h2, h3, h4, h5, h6 {
+    font-family: var(--cu-font-display);
+    font-weight: 700;
+    color: var(--cu-ink);
+  }
+}
+
+@layer utilities {
+  .gradient-primary {
+    background: var(--cu-carbon) !important;
+    color: var(--cu-on-carbon) !important;
+  }
+
+  .gradient-primary:hover {
+    background: var(--cu-carbon-hover) !important;
+  }
+}
