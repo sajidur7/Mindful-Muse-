@@ -1,5 +1,6 @@
 import { supabase } from '@/integrations/supabase/client';
 import { createPatientCrisisAlert } from '@/lib/patientApi';
+import { buildJournalCrisisSummary } from '@/lib/crisisAlertSummaries';
 import { getApiBaseUrl } from '@/lib/apiBaseUrl';
 
 /**
@@ -37,7 +38,10 @@ export async function createClinicalCrisisAlert(params: {
             doctorId: patient?.assigned_doctor_id,
             riskLevel,
             primaryMood,
-            summary: summary || `Mood: ${primaryMood || 'Unknown'} · Risk: ${riskLevel}`,
+            summary: summary || buildJournalCrisisSummary({
+              riskLevel,
+              primaryMood: primaryMood || 'Unknown',
+            }),
           },
         });
       } catch (e) {

@@ -51,6 +51,8 @@ export const ASSESSMENT_LABELS: Record<string, string> = {
   therapy_followup: 'Therapy Follow-up',
   stress: 'Stress Evaluation',
   burnout: 'Burnout Assessment',
+  ptsd: 'PTSD Screening',
+  mood_disorder: 'Mood Disorder Screening',
   custom: 'Custom Assessment',
 };
 

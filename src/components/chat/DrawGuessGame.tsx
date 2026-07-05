@@ -120,6 +120,10 @@ export function DrawGuessGame({ sessionId, matchId, userId, partnerId, onClose }
       }
 
       setSessionLoaded(true);
+
+      if (amDrawer && !session.current_word) {
+        void getAIWord();
+      }
     };
     initGame();
   }, [sessionId, userId]);

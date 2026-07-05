@@ -292,7 +292,7 @@ export async function handleDoctorNotifications(req: Request, res: Response) {
         type: "assessment_completed",
         title: "Assessment results ready",
         message: `${patientLabel} completed ${label}${a.score != null ? ` (score: ${a.score})` : ""}.`,
-        link: "/doctor/assessments",
+        link: `/doctor/assessments/${a.id}`,
         read: false,
         created_at: a.completed_at!,
       });

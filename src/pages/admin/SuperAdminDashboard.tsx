@@ -1,46 +1,14 @@
-import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { Users, Stethoscope, Shield, Clock, ArrowRight } from 'lucide-react';
 import { SuperAdminLayout, DoctorHierarchyTree } from '@/layouts/SuperAdminLayout';
 import { StatCard } from '@/components/clinical/StatCard';
-import { fetchAdminDoctors } from '@/lib/adminDoctorsApi';
-import { supabase } from '@/integrations/supabase/client';
+import { useSuperAdminStatsQuery } from '@/hooks/usePlatformQueries';
 
 export default function SuperAdminDashboard() {
-  const [stats, setStats] = useState({ doctors: 0, pendingDoctors: 0, pendingAdmins: 0, patients: 0 });
-  const [doctors, setDoctors] = useState<any[]>([]);
-
-  useEffect(() => {
-    const load = async () => {
-      const [approvedDocs, pendingDocs, patients] = await Promise.all([
-        fetchAdminDoctors('approved', { includePatients: true }),
-        fetchAdminDoctors('pending'),
-        supabase.from('patients').select('id', { count: 'exact' }),
-      ]);
-
-      const { data: adminRoles } = await supabase.from('user_roles').select('user_id').eq('role', 'admin');
-      const adminIds = adminRoles?.map((r) => r.user_id) ?? [];
-      let pendingAdmins = 0;
-      if (adminIds.length) {
-        const { count } = await supabase
-          .from('profiles')
-          .select('user_id', { count: 'exact', head: true })
-          .in('user_id', adminIds)
-          .eq('approval_status', 'pending');
-        pendingAdmins = count ?? 0;
-      }
-
-      setDoctors(approvedDocs);
-      setStats({
-        doctors: approvedDocs.length,
-        pendingDoctors: pendingDocs.length,
-        pendingAdmins,
-        patients: patients.count || 0,
-      });
-    };
-    load();
-  }, []);
+  const { data } = useSuperAdminStatsQuery();
+  const stats = data?.stats ?? { doctors: 0, pendingDoctors: 0, pendingAdmins: 0, patients: 0 };
+  const doctors = data?.doctors ?? [];
 
   return (
     <SuperAdminLayout>

@@ -2,6 +2,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/hooks/useAuth';
 import { invokeFunction } from '@/lib/invokeFunction';
+import { LIST_STALE_MS } from '@/lib/queryClient';
 
 export function useProfile() {
   const { user } = useAuth();
@@ -204,40 +205,46 @@ export function useUpdateStreak() {
 // Admin hooks
 export function useAdminUsers() {
   return useQuery({
-    queryKey: ['admin-users'],
+    queryKey: ['admin', 'users'],
     queryFn: async () => {
-      const { data: profiles, error: profilesError } = await supabase
-        .from('profiles')
-        .select('*')
-        .order('created_at', { ascending: false });
-      if (profilesError) throw profilesError;
-      
-      const { data: contacts, error: contactsError } = await supabase
-        .from('trusted_contacts')
-        .select('user_id, trusted_email, trusted_phone');
-      if (contactsError) throw contactsError;
-      
-      // Merge contacts with profiles
-      return profiles.map(profile => {
-        const contact = contacts?.find(c => c.user_id === profile.user_id);
+      const [profilesResult, contactsResult] = await Promise.all([
+        supabase
+          .from('profiles')
+          .select('id, user_id, full_name, email, is_blocked, created_at')
+          .order('created_at', { ascending: false }),
+        supabase.from('trusted_contacts').select('user_id, trusted_email, trusted_phone'),
+      ]);
+      if (profilesResult.error) throw profilesResult.error;
+      if (contactsResult.error) throw contactsResult.error;
+
+      const contactByUser = new Map(
+        (contactsResult.data ?? []).map((c) => [c.user_id, c]),
+      );
+
+      return (profilesResult.data ?? []).map((profile) => {
+        const contact = contactByUser.get(profile.user_id);
         return {
           ...profile,
-          trusted_email: contact?.trusted_email || null,
-          trusted_phone: contact?.trusted_phone || null,
+          trusted_email: contact?.trusted_email ?? null,
+          trusted_phone: contact?.trusted_phone ?? null,
         };
       });
     },
+    staleTime: LIST_STALE_MS,
+    placeholderData: (prev) => prev,
   });
 }
 
 export function useAdminUserRoles() {
   return useQuery({
-    queryKey: ['admin-user-roles'],
+    queryKey: ['admin', 'user-roles'],
     queryFn: async () => {
-      const { data, error } = await supabase.from('user_roles').select('*');
+      const { data, error } = await supabase.from('user_roles').select('user_id, role');
       if (error) throw error;
       return data;
     },
+    staleTime: LIST_STALE_MS,
+    placeholderData: (prev) => prev,
   });
 }
 
@@ -252,8 +259,8 @@ export function useSetUserRole() {
       if (error) throw error;
     },
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['admin-user-roles'] });
-      qc.invalidateQueries({ queryKey: ['admin-users'] });
+      qc.invalidateQueries({ queryKey: ['admin', 'user-roles'] });
+      qc.invalidateQueries({ queryKey: ['admin', 'users'] });
     },
   });
 }
@@ -266,8 +273,8 @@ export function useTransferSuperAdmin() {
       if (error) throw error;
     },
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['admin-user-roles'] });
-      qc.invalidateQueries({ queryKey: ['admin-users'] });
+      qc.invalidateQueries({ queryKey: ['admin', 'user-roles'] });
+      qc.invalidateQueries({ queryKey: ['admin', 'users'] });
     },
   });
 }
@@ -312,7 +319,7 @@ export function useBlockUser() {
       const { error } = await supabase.from('profiles').update({ is_blocked: block }).eq('user_id', userId);
       if (error) throw error;
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['admin-users'] }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['admin', 'users'] }),
   });
 }
 
@@ -328,8 +335,8 @@ export function useDeleteUser() {
       return data;
     },
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['admin-users'] });
-      qc.invalidateQueries({ queryKey: ['admin-user-roles'] });
+      qc.invalidateQueries({ queryKey: ['admin', 'users'] });
+      qc.invalidateQueries({ queryKey: ['admin', 'user-roles'] });
       qc.invalidateQueries({ queryKey: ['admin-stats'] });
     },
   });

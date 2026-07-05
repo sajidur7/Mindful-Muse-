@@ -1,49 +1,43 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
 import { Users } from 'lucide-react';
 import { toast } from 'sonner';
 import { SuperAdminLayout } from '@/layouts/SuperAdminLayout';
 import { MMCard, MMEmptyState } from '@/components/design/MMPageHeader';
 import { ClinicalRecordCard } from '@/components/design/ClinicalRecordCard';
-import { fetchAdminPatients, type AdminPatient } from '@/lib/adminPatientsApi';
+import { type AdminPatient } from '@/lib/adminPatientsApi';
+import { matchesListSearch } from '@/lib/listSearch';
+import { useAdminPatientsQuery } from '@/hooks/usePlatformQueries';
 
 export default function AdminAllPatients() {
-  const [patients, setPatients] = useState<AdminPatient[]>([]);
   const [search, setSearch] = useState('');
-  const [loading, setLoading] = useState(true);
+  const { data: patients = [], isLoading, error } = useAdminPatientsQuery();
 
   useEffect(() => {
-    let cancelled = false;
+    if (error) {
+      toast.error(error instanceof Error ? error.message : 'Failed to load patients');
+    }
+  }, [error]);
 
-    fetchAdminPatients()
-      .then((data) => {
-        if (!cancelled) setPatients(data);
-      })
-      .catch((err) => {
-        if (!cancelled) {
-          toast.error(err instanceof Error ? err.message : 'Failed to load patients');
-          setPatients([]);
-        }
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
+  const filtered = useMemo(
+    () =>
+      patients.filter((p: AdminPatient) =>
+        matchesListSearch(search, [
+          p.patient_id,
+          p.name,
+          p.email,
+          p.wellness_contact_email,
+          p.doctors?.name,
+          p.doctors?.doctor_id,
+          p.doctors?.doctor_code,
+          p.doctors?.email,
+        ]),
+      ),
+    [patients, search],
+  );
 
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  const filtered = patients.filter((p) => {
-    if (!search.trim()) return true;
-    const q = search.toLowerCase();
-    return (
-      p.patient_id?.toLowerCase().includes(q) ||
-      p.name?.toLowerCase().includes(q) ||
-      p.email?.toLowerCase().includes(q) ||
-      p.doctors?.name?.toLowerCase().includes(q)
-    );
-  });
+  const hasSearch = search.trim().length > 0;
+  const loading = isLoading && !patients.length;
 
   return (
     <SuperAdminLayout>
@@ -64,7 +58,12 @@ export default function AdminAllPatients() {
           {loading ? (
             <MMCard><MMEmptyState message="Loading patients…" /></MMCard>
           ) : filtered.length === 0 ? (
-            <MMCard><MMEmptyState message="No patients registered." /></MMCard>
+            <MMCard>
+              <MMEmptyState
+                message={hasSearch ? 'No patients match your search.' : 'No patients registered.'}
+                hint={hasSearch ? 'Try a different name, patient ID (MM-P####), or doctor.' : undefined}
+              />
+            </MMCard>
           ) : filtered.map((p) => (
             <ClinicalRecordCard
               key={p.id}

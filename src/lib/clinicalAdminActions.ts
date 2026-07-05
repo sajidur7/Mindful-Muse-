@@ -1,5 +1,6 @@
 import { supabase } from '@/integrations/supabase/client';
-import { approveDoctorViaApi, suspendDoctorViaApi, rejectDoctorViaApi } from '@/lib/doctorApi';
+import { approveDoctorViaApi, suspendDoctorViaApi, rejectDoctorViaApi, reinstateDoctorViaApi } from '@/lib/doctorApi';
+import { approveAdminViaApi, rejectAdminViaApi, promoteAdminViaApi } from '@/lib/adminAdminsApi';
 
 export function isRpcMissingError(message: string): boolean {
   return (
@@ -100,6 +101,9 @@ export async function suspendDoctor(doctorUuid: string): Promise<{ error?: strin
 }
 
 export async function reinstateDoctor(doctorUuid: string): Promise<{ error?: string }> {
+  const apiResult = await reinstateDoctorViaApi(doctorUuid);
+  if (!apiResult.error) return apiResult;
+
   const { data: existing } = await supabase
     .from('doctors')
     .select('doctor_id, doctor_code, status')
@@ -150,6 +154,9 @@ export async function rejectDoctor(doctorUuid: string): Promise<{ error?: string
 }
 
 export async function approvePlatformAdmin(userUuid: string): Promise<{ error?: string }> {
+  const apiResult = await approveAdminViaApi(userUuid);
+  if (!apiResult.error) return apiResult;
+
   const { error } = await supabase.rpc('approve_platform_admin', { _user_uuid: userUuid });
 
   if (!error) return {};
@@ -173,6 +180,9 @@ export async function approvePlatformAdmin(userUuid: string): Promise<{ error?: 
 }
 
 export async function rejectPlatformAdmin(userUuid: string): Promise<{ error?: string }> {
+  const apiResult = await rejectAdminViaApi(userUuid);
+  if (!apiResult.error) return apiResult;
+
   const { error: profileError } = await supabase
     .from('profiles')
     .update({ approval_status: 'suspended', updated_at: new Date().toISOString() })
@@ -185,6 +195,9 @@ export async function rejectPlatformAdmin(userUuid: string): Promise<{ error?: s
 }
 
 export async function promoteToSuperAdmin(userUuid: string): Promise<{ error?: string }> {
+  const apiResult = await promoteAdminViaApi(userUuid);
+  if (!apiResult.error) return apiResult;
+
   const { error: roleError } = await supabase.from('user_roles').delete().eq('user_id', userUuid);
   if (roleError) return { error: roleError.message };
 

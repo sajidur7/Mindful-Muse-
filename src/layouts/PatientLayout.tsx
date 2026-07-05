@@ -4,11 +4,11 @@ import {
   LayoutDashboard, BookOpen, BarChart3, FileText, User, Quote,
   MessageSquare,
 } from 'lucide-react';
-import { NexusShell, type NexusNavSection } from '@/components/design/NexusShell';
+import { MMShell, type MMNavSection } from '@/components/design/MMShell';
 import { usePatientProfile } from '@/hooks/useClinical';
 import { getPatientPageMeta } from '@/lib/patientPageMeta';
 
-const sections: NexusNavSection[] = [
+const sections: MMNavSection[] = [
   {
     title: 'General',
     items: [
@@ -48,7 +48,7 @@ export function PatientLayout({ children, title, backTo, headerActions }: Patien
   const pageBackTo = backTo !== undefined ? backTo : routeMeta?.backTo;
 
   return (
-    <NexusShell
+    <MMShell
       portalLabel="Patient Portal"
       portalBadge={patient?.patient_id ?? undefined}
       sections={sections}
@@ -57,6 +57,6 @@ export function PatientLayout({ children, title, backTo, headerActions }: Patien
       headerActions={headerActions}
     >
       {children}
-    </NexusShell>
+    </MMShell>
   );
 }

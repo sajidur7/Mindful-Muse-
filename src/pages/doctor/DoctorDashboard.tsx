@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { Users, AlertTriangle, FileText, Activity, UserCheck } from 'lucide-react';
@@ -8,7 +8,8 @@ import { StatCard } from '@/components/clinical/StatCard';
 import { RiskBadge } from '@/components/clinical/RiskBadge';
 import { AssessmentStatusBadge, EngagementBadge } from '@/components/clinical/EngagementBadge';
 import { useDoctorProfile } from '@/hooks/useClinical';
-import { fetchDoctorPatients, fetchDoctorDashboardStats, type DoctorPatientListItem } from '@/lib/doctorApi';
+import { type DoctorPatientListItem } from '@/lib/doctorApi';
+import { useDoctorDashboardStatsQuery, useDoctorPatientsQuery } from '@/hooks/usePlatformQueries';
 import { useAuth } from '@/hooks/useAuth';
 import { supabase } from '@/integrations/supabase/client';
 import { moodLabel } from '@/lib/moodLabels';
@@ -37,127 +38,123 @@ const RISK_COLORS: Record<string, string> = {
   critical: '#991b1b',
 };
 
+const EMPTY_MOOD = [
+  { name: 'Very Low', count: 0 },
+  { name: 'Low', count: 0 },
+  { name: 'Neutral', count: 0 },
+  { name: 'Good', count: 0 },
+  { name: 'Excellent', count: 0 },
+];
+
 export default function DoctorDashboard() {
   const { user } = useAuth();
   const { doctor } = useDoctorProfile();
-  const [stats, setStats] = useState({
-    patients: 0, activePatients: 0, activeAlerts: 0,
-    pendingAssessments: 0, highRisk: 0, earlyWarnings: 0,
-  });
+  const { data: patientsData } = useDoctorPatientsQuery(doctor?.id);
+  const { data: dashboardStats } = useDoctorDashboardStatsQuery(doctor?.id);
+
+  const assignedPatients = useMemo(
+    () => (patientsData?.patients ?? []).filter((rel): rel is DoctorPatientListItem & { patients: NonNullable<DoctorPatientListItem['patients']> } => Boolean(rel.patients)),
+    [patientsData?.patients],
+  );
+
+  const patientIds = useMemo(() => assignedPatients.map((r) => r.patient_id), [assignedPatients]);
+
   const [recentAlerts, setRecentAlerts] = useState<any[]>([]);
-  const [assignedPatients, setAssignedPatients] = useState<DoctorPatientListItem[]>([]);
-  const [moodDistribution, setMoodDistribution] = useState<{ name: string; count: number }[]>([]);
   const [riskDistribution, setRiskDistribution] = useState<{ name: string; value: number; fill: string }[]>([]);
-  const [activityData, setActivityData] = useState<{ day: string; checkIns: number }[]>([]);
+  const [alertCounts, setAlertCounts] = useState({
+    activeAlerts: 0,
+    earlyWarnings: 0,
+    pendingAssessments: 0,
+  });
+
+  const highRiskCount = useMemo(
+    () => assignedPatients.filter((p) => p.is_high_risk).length,
+    [assignedPatients],
+  );
+
+  const moodDistribution = dashboardStats?.moodDistribution ?? EMPTY_MOOD;
+  const activityData = useMemo(() => {
+    if (dashboardStats?.activityData?.length) return dashboardStats.activityData;
+    const days: { day: string; checkIns: number }[] = [];
+    for (let i = 6; i >= 0; i--) {
+      const d = new Date();
+      d.setDate(d.getDate() - i);
+      days.push({
+        day: d.toLocaleDateString('en', { weekday: 'short' }),
+        checkIns: 0,
+      });
+    }
+    return days;
+  }, [dashboardStats?.activityData]);
 
   useEffect(() => {
-    if (!user) return;
+    if (!user || !doctor?.id) return;
 
-    const load = async () => {
-      let patientIds: string[] = [];
-      let doctorId = doctor?.id as string | undefined;
-      let enrichedPatients: DoctorPatientListItem[] = [];
+    const doctorId = doctor.id;
+    const emptyId = '00000000-0000-0000-0000-000000000000';
+    const idFilter = patientIds.length ? patientIds : [emptyId];
 
-      try {
-        const api = await fetchDoctorPatients();
-        patientIds = (api.patients ?? []).map((r) => r.patient_id);
-        doctorId = doctorId ?? api.doctor_id;
-        enrichedPatients = (api.patients ?? []).filter((rel) => rel.patients);
-        setAssignedPatients(enrichedPatients);
-      } catch {
-        if (!doctor?.id) return;
-        doctorId = doctor.id;
-        const { data: relationships } = await supabase
-          .from('doctor_patient_relationships')
-          .select('patient_id')
-          .eq('doctor_id', doctor.id)
-          .eq('status', 'active');
-        patientIds = relationships?.map((r) => r.patient_id) || [];
-      }
-
-      if (!patientIds.length) {
-        setStats((s) => ({ ...s, patients: 0, activePatients: 0, highRisk: 0, pendingAssessments: 0, earlyWarnings: 0 }));
-        setRecentAlerts([]);
-        setAssignedPatients([]);
-        setMoodDistribution([]);
-        setRiskDistribution([]);
-        setActivityData([]);
-        return;
-      }
-
-      const emptyId = '00000000-0000-0000-0000-000000000000';
-      const idFilter = patientIds.length ? patientIds : [emptyId];
-
-      const [alerts, assessments, highRiskAlerts, dashboardStats, warnings] = await Promise.all([
-        doctorId
-          ? supabase.from('crisis_alerts').select('*').eq('doctor_id', doctorId).in('status', ['pending', 'sent']).order('created_at', { ascending: false }).limit(5)
-          : Promise.resolve({ data: [] as any[] }),
-        supabase.from('assessments').select('id', { count: 'exact' }).in('patient_id', idFilter).eq('status', 'pending'),
-        doctorId
-          ? supabase.from('crisis_alerts').select('id', { count: 'exact' }).eq('doctor_id', doctorId).in('risk_level', ['high', 'critical']).in('status', ['pending', 'sent'])
-          : Promise.resolve({ count: 0 }),
-        fetchDoctorDashboardStats().catch(() => ({
-          moodDistribution: [
-            { name: 'Very Low', count: 0 },
-            { name: 'Low', count: 0 },
-            { name: 'Neutral', count: 0 },
-            { name: 'Good', count: 0 },
-            { name: 'Excellent', count: 0 },
-          ],
-          activityData: [] as { day: string; date: string; checkIns: number }[],
-          activePatients: 0,
-          totalCheckIns: 0,
-        })),
-        doctorId
-          ? supabase.from('early_warnings').select('id', { count: 'exact' }).eq('doctor_id', doctorId).eq('status', 'active')
-          : Promise.resolve({ count: 0 }),
+    const loadSupplemental = async () => {
+      const activeStatuses = ['pending', 'sent', 'acknowledged'] as const;
+      const [alerts, assessments, activeAlertCount, warnings, allRiskAlerts] = await Promise.all([
+        supabase
+          .from('crisis_alerts')
+          .select('id, summary, created_at, risk_level')
+          .eq('doctor_id', doctorId)
+          .in('status', [...activeStatuses])
+          .order('created_at', { ascending: false })
+          .limit(5),
+        supabase
+          .from('assessments')
+          .select('id', { count: 'exact', head: true })
+          .in('patient_id', idFilter)
+          .eq('status', 'pending'),
+        supabase
+          .from('crisis_alerts')
+          .select('id', { count: 'exact', head: true })
+          .eq('doctor_id', doctorId)
+          .in('status', [...activeStatuses]),
+        supabase
+          .from('early_warnings')
+          .select('id', { count: 'exact', head: true })
+          .eq('doctor_id', doctorId)
+          .eq('status', 'active'),
+        supabase
+          .from('crisis_alerts')
+          .select('risk_level')
+          .eq('doctor_id', doctorId)
+          .in('status', [...activeStatuses]),
       ]);
-
-      const allRiskAlerts = doctorId
-        ? await supabase.from('crisis_alerts').select('risk_level').eq('doctor_id', doctorId).in('status', ['pending', 'sent'])
-        : { data: [] as { risk_level: string }[] };
 
       const riskCounts: Record<string, number> = { low: 0, medium: 0, high: 0, critical: 0 };
       allRiskAlerts.data?.forEach((a) => {
         if (a.risk_level in riskCounts) riskCounts[a.risk_level]++;
       });
 
-      const moodBuckets = dashboardStats.moodDistribution;
-      const activity = dashboardStats.activityData.length
-        ? dashboardStats.activityData
-        : (() => {
-            const days: { day: string; checkIns: number }[] = [];
-            for (let i = 6; i >= 0; i--) {
-              const d = new Date();
-              d.setDate(d.getDate() - i);
-              days.push({
-                day: d.toLocaleDateString('en', { weekday: 'short' }),
-                checkIns: 0,
-              });
-            }
-            return days;
-          })();
-
-      setStats({
-        patients: patientIds.length,
-        activePatients: dashboardStats.activePatients,
-        activeAlerts: alerts.data?.length || 0,
-        pendingAssessments: assessments.count || 0,
-        highRisk: highRiskAlerts.count || 0,
-        earlyWarnings: warnings.count || 0,
-      });
       setRecentAlerts(alerts.data || []);
-      setMoodDistribution(moodBuckets);
+      setAlertCounts({
+        activeAlerts: activeAlertCount.count || 0,
+        earlyWarnings: warnings.count || 0,
+        pendingAssessments: assessments.count || 0,
+      });
       setRiskDistribution(
         Object.entries(riskCounts)
           .filter(([, v]) => v > 0)
-          .map(([name, value]) => ({ name: name.charAt(0).toUpperCase() + name.slice(1), value, fill: RISK_COLORS[name] }))
+          .map(([name, value]) => ({ name: name.charAt(0).toUpperCase() + name.slice(1), value, fill: RISK_COLORS[name] })),
       );
-      setActivityData(activity);
     };
 
-    load();
-  }, [user?.id, doctor?.id]);
+    void loadSupplemental();
+  }, [user?.id, doctor?.id, patientIds]);
+
+  const stats = {
+    patients: patientIds.length,
+    activePatients: dashboardStats?.activePatients ?? 0,
+    activeAlerts: alertCounts.activeAlerts,
+    pendingAssessments: alertCounts.pendingAssessments,
+    highRisk: highRiskCount,
+    earlyWarnings: alertCounts.earlyWarnings,
+  };
 
   const patientsNeedingAttention = assignedPatients.filter((p) => p.needs_attention);
 

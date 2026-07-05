@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
 import { motion } from 'framer-motion';
 import { toast } from 'sonner';
 import { ChevronRight, Filter, MessageSquare } from 'lucide-react';
@@ -8,115 +9,31 @@ import { DoctorLayout } from '@/layouts/DoctorLayout';
 import { MMCard, MMEmptyState } from '@/components/design/MMPageHeader';
 import { RiskBadge } from '@/components/clinical/RiskBadge';
 import { useDoctorProfile } from '@/hooks/useClinical';
-import { fetchDoctorPatients, fetchDoctorMe, type DoctorPatientListItem } from '@/lib/doctorApi';
-import { useAuth } from '@/hooks/useAuth';
-import { supabase } from '@/integrations/supabase/client';
+import { mapDoctorPatientRows, useDoctorPatientsQuery } from '@/hooks/usePlatformQueries';
 import { cn } from '@/lib/utils';
 import { AssessmentStatusBadge, EngagementBadge } from '@/components/clinical/EngagementBadge';
 import { DoctorCheckInSummaryInline } from '@/components/clinical/DoctorCheckInSummaryCard';
 import { moodLabel } from '@/lib/moodLabels';
-type PatientRow = DoctorPatientListItem & {
-  patients: NonNullable<DoctorPatientListItem['patients']> & {
-    profiles?: { full_name?: string; email?: string };
-  };
-};
+import { matchesListSearch } from '@/lib/listSearch';
 
 type FilterKey = 'all' | 'high_risk' | 'active' | 'inactive' | 'new' | 'pending_assessments';
 
 export default function PatientManagement() {
   const navigate = useNavigate();
-  const { user } = useAuth();
-  const { doctor, loading: doctorLoading } = useDoctorProfile();
-  const [patients, setPatients] = useState<PatientRow[]>([]);
+  const queryClient = useQueryClient();
+  const { doctor } = useDoctorProfile();
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<FilterKey>('all');
-  const [listLoading, setListLoading] = useState(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const loadPatients = useCallback(async (options?: { silent?: boolean }) => {
-    if (!user) {
-      setPatients([]);
-      setListLoading(false);
-      setLoadError(null);
-      return;
-    }
 
-    setListLoading(true);
-    setLoadError(null);
-    let rows: PatientRow[] = [];
-
-    const mapApiRows = (apiPatients: DoctorPatientListItem[]) =>
-      apiPatients
-        .filter((rel): rel is PatientRow => Boolean(rel.patients))
-        .map((rel) => ({
-          ...rel,
-          patients: {
-            ...rel.patients!,
-            profiles: {
-              full_name: rel.patients!.name ?? undefined,
-              email: rel.patients!.email ?? undefined,
-            },
-          },
-        }));
-
-    const loadFromFallback = async () => {
-      const doctorId = doctor?.id;
-      if (!doctorId) return false;
-
-      const { data: rels, error: relError } = await supabase
-        .from('doctor_patient_relationships')
-        .select('patient_id, status, created_at, patients(id, patient_id, user_id, name, email)')
-        .eq('doctor_id', doctorId)
-        .eq('status', 'active');
-
-      if (relError || !rels?.length) return false;
-      rows = rels.map((rel) => ({
-        ...rel,
-        patients: rel.patients
-          ? {
-              ...rel.patients,
-              profiles: {
-                full_name: rel.patients.name ?? undefined,
-                email: rel.patients.email ?? undefined,
-              },
-            }
-          : rel.patients,
-      })) as PatientRow[];
-      return true;
-    };
-
-    try {
-      const api = await fetchDoctorPatients();
-      rows = mapApiRows(api.patients ?? []);
-    } catch (err) {
-      console.warn('fetchDoctorPatients failed:', err);
-      const message = err instanceof Error ? err.message : 'Failed to load patients';
-
-      try {
-        await fetchDoctorMe();
-        const retry = await fetchDoctorPatients();
-        rows = mapApiRows(retry.patients ?? []);
-      } catch (retryErr) {
-        const retryMessage = retryErr instanceof Error ? retryErr.message : message;
-        const fallbackOk = await loadFromFallback();
-        if (!fallbackOk) {
-          setLoadError(retryMessage);
-          if (!options?.silent) {
-            toast.error(retryMessage);
-          }
-        } else if (!options?.silent) {
-          toast.message('Loaded patients from backup source');
-        }
-      }
-    }
-
-    setPatients(rows);
-    setListLoading(false);
-  }, [user, doctor?.id]);
-
-  useEffect(() => {
-    if (!user || doctorLoading) return;
-    void loadPatients({ silent: true });
-  }, [user, doctor?.id, doctorLoading, loadPatients]);
+  const { data, isLoading, isFetching, error, refetch } = useDoctorPatientsQuery(doctor?.id);
+  const patients = useMemo(() => mapDoctorPatientRows(data?.patients ?? []), [data?.patients]);
+  const listLoading = isLoading && !patients.length;
+  const loadError =
+    error && !data?.patients?.length
+      ? error instanceof Error
+        ? error.message
+        : 'Failed to load patients'
+      : null;
 
   const weekAgo = useMemo(() => {
     const d = new Date();
@@ -125,18 +42,22 @@ export default function PatientManagement() {
   }, []);
 
   const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
     return patients.filter((rel) => {
-      const name = rel.patients?.profiles?.full_name?.toLowerCase() ?? '';
-      const email = rel.patients?.profiles?.email?.toLowerCase() ?? '';
-      const id = rel.patients?.patient_id?.toLowerCase() ?? '';
-      const matchesQuery = !q || name.includes(q) || email.includes(q) || id.includes(q) || id === q.toUpperCase();
+      const patient = rel.patients;
+      const matchesQuery = matchesListSearch(query, [
+        patient?.profiles?.full_name,
+        patient?.name,
+        patient?.profiles?.email,
+        patient?.email,
+        patient?.patient_id,
+        patient?.wellness_contact_email,
+      ]);
 
       if (!matchesQuery) return false;
 
       switch (filter) {
         case 'high_risk':
-          return rel.wellness?.risk_level === 'high' || rel.wellness?.risk_level === 'critical';
+          return rel.is_high_risk === true;
         case 'active':
           return (rel.days_since_last_check_in ?? 999) < 14;
         case 'inactive':
@@ -151,6 +72,8 @@ export default function PatientManagement() {
     });
   }, [patients, query, filter, weekAgo]);
 
+  const hasSearch = query.trim().length > 0;
+
   const filters: { key: FilterKey; label: string }[] = [
     { key: 'all', label: 'All' },
     { key: 'high_risk', label: 'High Risk' },
@@ -159,6 +82,13 @@ export default function PatientManagement() {
     { key: 'new', label: 'New' },
     { key: 'pending_assessments', label: 'Pending Assessments' },
   ];
+
+  const retryLoad = () => {
+    void queryClient.invalidateQueries({ queryKey: ['doctor', 'patients'] });
+    void refetch().catch((err) => {
+      toast.error(err instanceof Error ? err.message : 'Failed to load patients');
+    });
+  };
 
   return (
     <DoctorLayout>
@@ -192,6 +122,9 @@ export default function PatientManagement() {
                 {label}
               </button>
             ))}
+            {isFetching && patients.length > 0 && (
+              <span className="text-[11px] text-cu-slate ml-1">Refreshing…</span>
+            )}
           </div>
         </div>
 
@@ -201,18 +134,26 @@ export default function PatientManagement() {
           ) : filtered.length === 0 ? (
             <MMCard>
               <MMEmptyState
-                message={loadError ? 'Could not load patients.' : 'No patients found.'}
+                message={
+                  loadError
+                    ? 'Could not load patients.'
+                    : hasSearch || filter !== 'all'
+                      ? 'No patients match your search or filters.'
+                      : 'No patients found.'
+                }
                 hint={
                   loadError
                     ? `${loadError} Refresh the page or try again shortly.`
-                    : 'Patients appear here automatically when they register using your approved doctor email as their wellness contact.'
+                    : hasSearch || filter !== 'all'
+                      ? 'Try a different patient ID (MM-P####), name, email, or filter.'
+                      : 'Patients appear here automatically when they register using your approved doctor email as their wellness contact.'
                 }
               />
               {loadError && (
                 <div className="px-5 pb-5">
                   <button
                     type="button"
-                    onClick={() => void loadPatients()}
+                    onClick={retryLoad}
                     className="nexus-btn-primary text-[13px]"
                   >
                     Retry

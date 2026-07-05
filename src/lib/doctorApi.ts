@@ -28,7 +28,12 @@ async function doctorAuthFetch(path: string, init?: RequestInit) {
   }
 
   const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(body.error || 'Request failed');
+  if (!res.ok) {
+    const detail =
+      (typeof body.error === 'string' && body.error) ||
+      (res.statusText ? `HTTP ${res.status} ${res.statusText}` : `HTTP ${res.status}`);
+    throw new Error(detail || 'Request failed');
+  }
   return body;
 }
 
@@ -77,6 +82,12 @@ export async function rejectDoctorViaApi(doctorUuid: string): Promise<{ error?: 
   return {};
 }
 
+export async function reinstateDoctorViaApi(doctorUuid: string): Promise<{ error?: string }> {
+  const body = await adminAuthFetch(`/admin/doctors/${doctorUuid}/reinstate`, { method: 'POST' });
+  if ('error' in body && body.error) return { error: body.error };
+  return {};
+}
+
 export type DoctorMeResponse = {
   role: string | null;
   doctor: {
@@ -120,6 +131,7 @@ export type DoctorPatientListItem = {
   days_since_activity?: number | null;
   engagement_flag?: 'watch' | 'inactive' | null;
   needs_attention?: boolean;
+  is_high_risk?: boolean;
   latest_assessment?: { severity: string; assessment_type: string } | null;
   patients: {
     id: string;
@@ -127,6 +139,7 @@ export type DoctorPatientListItem = {
     user_id: string;
     name?: string | null;
     email?: string | null;
+    wellness_contact_email?: string | null;
   } | null;
 };
 
@@ -391,6 +404,7 @@ export async function assignDoctorAssessmentApi(params: {
   patient_id: string;
   assessment_type: string;
   custom_template_id?: string;
+  template_id?: string;
   priority?: 'high' | 'medium' | 'low';
   due_date?: string;
   message?: string;
@@ -516,6 +530,7 @@ export async function updateDoctorCrisisAlertApi(alertId: string, status: 'ackno
 
 export type DoctorEarlyWarningRow = {
   id: string;
+  /** Patient record UUID — use for `/doctor/patients/:patientId` navigation */
   patient_id: string;
   doctor_id: string;
   title: string;
@@ -525,6 +540,9 @@ export type DoctorEarlyWarningRow = {
   rule_triggered?: string | null;
   status: string;
   created_at: string;
+  patient_name?: string | null;
+  /** Display ID e.g. MM-P0001 */
+  patient_code?: string | null;
   patients?: { patient_id: string; name?: string | null } | null;
 };
 

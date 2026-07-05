@@ -15,6 +15,25 @@ import {
 } from '@/lib/doctorApi';
 import { computeEarlyWarnings } from '@/lib/clinicalPlatform';
 
+function formatWarningSource(warningType: string): string {
+  if (warningType.includes('phq9')) return 'Assessment · PHQ-9';
+  if (warningType.includes('gad7')) return 'Assessment · GAD-7';
+  if (warningType.includes('sleep') && !warningType.includes('deprivation')) return 'Assessment · Sleep';
+  if (warningType.includes('stress')) return 'Assessment · Stress';
+  if (warningType.includes('burnout')) return 'Assessment · Burnout';
+  if (
+    warningType.includes('checkin') ||
+    warningType.includes('mood') ||
+    warningType.includes('sleep_deprivation') ||
+    warningType.includes('negative_mood')
+  ) {
+    return 'Daily check-in';
+  }
+  if (warningType.includes('clinical_risk')) return 'Clinical rule · Risk screening';
+  if (warningType.includes('inactivity')) return 'Clinical rule · Inactivity';
+  return 'Clinical rule';
+}
+
 export default function DoctorEarlyWarnings() {
   const { doctor } = useDoctorProfile();
   const [warnings, setWarnings] = useState<DoctorEarlyWarningRow[]>([]);
@@ -125,9 +144,12 @@ export default function DoctorEarlyWarnings() {
               <MMEmptyState message="No early warnings. Run a scan to evaluate your patients." icon={AlertTriangle} />
             ) : (
               <div className="space-y-3">
-                {warnings.map((w) => (
-                  <div key={w.id} className="p-4 rounded-xl border border-[#e0e0e0] flex flex-wrap justify-between gap-3">
-                    <div>
+                {warnings.map((w) => {
+                  const patientName = w.patient_name ?? w.patients?.name ?? 'Unknown';
+                  const patientCode = w.patient_code ?? w.patients?.patient_id;
+                  return (
+                  <div key={w.id} className="p-4 rounded-xl border border-[#e0e0e0] flex flex-wrap justify-between items-start gap-3">
+                    <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2 mb-1">
                         <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-full ${severityColor[w.severity] ?? severityColor.medium}`}>
                           {w.severity}
@@ -138,28 +160,33 @@ export default function DoctorEarlyWarnings() {
                       <p className="text-[13px] text-[#646464]">{w.description}</p>
                       {w.warning_type && (
                         <p className="text-[11px] text-[#888] mt-1">
-                          Source: {w.warning_type.includes('phq9') || w.warning_type.includes('gad7') || w.warning_type.includes('sleep') || w.warning_type.includes('stress') || w.warning_type.includes('burnout')
-                            ? 'Assessment'
-                            : w.warning_type.includes('checkin') || w.warning_type.includes('mood') || w.warning_type.includes('sleep_deprivation')
-                              ? 'Daily check-in'
-                              : 'Clinical rule'}
-                          {w.rule_triggered ? ` · ${w.rule_triggered}` : ''}
+                          Source: {formatWarningSource(w.warning_type)}
                         </p>
                       )}
-                      <Link to={`/doctor/patients/${w.patient_id}`} className="text-[13px] text-[var(--cu-ink)] mt-1 inline-block">
-                        {w.patients?.patient_id ?? 'View patient'} →
-                      </Link>
+                      <div className="mt-3">
+                        <p className="text-[11px] text-[var(--cu-slate)] uppercase tracking-wide mb-1">Patient</p>
+                        <Link
+                          to={`/doctor/patients/${w.patient_id}`}
+                          className="no-underline text-inherit hover:opacity-80 inline-block"
+                        >
+                          <p className="font-semibold">{patientName}</p>
+                          {patientCode && (
+                            <p className="font-mono text-[var(--cu-ink)] text-[13px] hover:underline">{patientCode}</p>
+                          )}
+                        </Link>
+                      </div>
                     </div>
                     {w.status === 'active' && (
-                      <div className="flex gap-2">
-                        <button type="button" className="mm-btn-secondary text-[12px] py-1.5 px-3" onClick={() => acknowledge(w.id)}>Acknowledge</button>
-                        <button type="button" className="mm-btn-primary text-[12px] py-1.5 px-3 inline-flex items-center gap-1" onClick={() => resolve(w.id)}>
+                      <div className="flex gap-2 flex-shrink-0 items-center self-start flex-wrap">
+                        <button type="button" className="mm-btn-secondary text-[14px] py-2 px-4 flex-shrink-0" onClick={() => acknowledge(w.id)}>Acknowledge</button>
+                        <button type="button" className="mm-btn-primary text-[14px] py-2 px-4 inline-flex items-center gap-1 flex-shrink-0" onClick={() => resolve(w.id)}>
                           <CheckCircle className="h-3.5 w-3.5" /> Resolve
                         </button>
                       </div>
                     )}
                   </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </MMCardBody>

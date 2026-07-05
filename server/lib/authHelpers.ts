@@ -54,6 +54,14 @@ export async function resolveApprovedDoctorForUser(
   return { id: doctor.id as string, status: status as string };
 }
 
+function sessionAuthError(error: { message?: string } | null) {
+  const msg = error?.message?.toLowerCase() ?? "";
+  if (msg.includes("expired") || msg.includes("invalid jwt")) {
+    return "Session expired. Please sign in again.";
+  }
+  return "Invalid session. Please sign in again.";
+}
+
 export async function requirePatientUser(req: Request) {
   const authHeader = req.headers.authorization;
   if (!authHeader?.startsWith("Bearer ")) {
@@ -64,7 +72,7 @@ export async function requirePatientUser(req: Request) {
   const token = authHeader.slice(7);
   const { data: userData, error: userError } = await admin.auth.getUser(token);
   if (userError || !userData.user) {
-    return { ok: false as const, status: 401, error: "Invalid session" };
+    return { ok: false as const, status: 401, error: sessionAuthError(userError) };
   }
 
   const user = userData.user;

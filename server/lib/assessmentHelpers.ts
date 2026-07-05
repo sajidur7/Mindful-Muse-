@@ -60,6 +60,37 @@ const WEEKLY_REFLECTION_QUESTIONS = [
   "What is one goal for the coming week?",
 ];
 
+const PTSD_QUESTIONS = [
+  "Repeated, disturbing memories, thoughts, or images of a stressful experience?",
+  "Repeated, disturbing dreams of a stressful experience?",
+  "Suddenly acting or feeling as if a stressful experience were happening again?",
+  "Feeling very upset when something reminded you of a stressful experience?",
+  "Having physical reactions when something reminded you of a stressful experience?",
+  "Avoiding memories, thoughts, or feelings related to a stressful experience?",
+  "Avoiding external reminders (people, places, conversations) of a stressful experience?",
+  "Trouble remembering important parts of a stressful experience?",
+  "Loss of interest in activities you used to enjoy?",
+  "Feeling distant or cut off from other people?",
+];
+
+const MOOD_DISORDER_QUESTIONS = [
+  "Have you had periods when you felt unusually energetic or overactive?",
+  "Have you needed much less sleep than usual without feeling tired?",
+  "Have you felt unusually confident or self-important?",
+  "Have you talked more or faster than usual?",
+  "Have you had racing thoughts or difficulty slowing your mind?",
+  "Have you been more easily distracted than usual?",
+  "Have you engaged in risky or impulsive activities?",
+  "Have you felt persistently sad or empty for most of the day?",
+  "Have you lost interest in activities you usually enjoy?",
+  "Have you had significant changes in appetite or weight?",
+  "Have you had trouble sleeping or slept too much?",
+  "Have you felt worthless or excessively guilty?",
+  "Have you had difficulty concentrating or making decisions?",
+  "Have you felt slowed down or unusually restless?",
+  "Have you had thoughts of death or self-harm?",
+];
+
 export const LIKERT_LABELS = ["Not at all", "Several days", "More than half the days", "Nearly every day"];
 
 export function getAssessmentQuestions(type: string, customQuestions?: string[]): string[] {
@@ -70,6 +101,8 @@ export function getAssessmentQuestions(type: string, customQuestions?: string[])
   if (type === "sleep") return SLEEP_QUESTIONS;
   if (type === "emotional_wellbeing") return EMOTIONAL_WELLBEING_QUESTIONS;
   if (type === "weekly_reflection") return WEEKLY_REFLECTION_QUESTIONS;
+  if (type === "ptsd") return PTSD_QUESTIONS;
+  if (type === "mood_disorder") return MOOD_DISORDER_QUESTIONS;
   if (type === "custom" && customQuestions?.length) return customQuestions;
   return EMOTIONAL_WELLBEING_QUESTIONS;
 }
@@ -111,6 +144,18 @@ const SEVERITY_PHRASES: Record<string, Record<string, string>> = {
     Moderate: "moderate burnout risk",
     Elevated: "elevated burnout risk",
   },
+  ptsd: {
+    Minimal: "minimal PTSD symptoms",
+    Mild: "mild PTSD symptoms",
+    Moderate: "moderate PTSD symptoms",
+    Elevated: "elevated PTSD symptoms",
+  },
+  mood_disorder: {
+    Minimal: "minimal mood concerns",
+    Mild: "mild mood symptoms",
+    Moderate: "moderate mood symptoms",
+    Elevated: "elevated mood disorder risk",
+  },
 };
 
 export function severityPhrase(type: string, severity: string): string {
@@ -140,6 +185,11 @@ export function computeAssessmentScore(type: string, answers: number[]): { score
     if (score <= 4) severity = "Minimal";
     else if (score <= 9) severity = "Mild";
     else if (score <= 14) severity = "Moderate";
+    return { score, severity };
+  }
+  if (type === "ptsd") {
+    const score = answers.reduce((s, v) => s + v, 0);
+    const severity = score <= 6 ? "Minimal" : score <= 12 ? "Mild" : score <= 20 ? "Moderate" : "Elevated";
     return { score, severity };
   }
   const score = answers.reduce((s, v) => s + v, 0);

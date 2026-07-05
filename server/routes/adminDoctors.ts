@@ -4,6 +4,11 @@ import { findDoctorForUser, resolveApprovedDoctorForUser } from "../lib/authHelp
 import { syncDoctorPatientLinks, ensureDoctorPatientRelationship } from "../lib/patientHelpers";
 import { daysBetween } from "../lib/analyticsInsights.js";
 import { resolveMoodScore } from "../lib/clinicalCheckIn.js";
+import {
+  applyWellnessSuppression,
+  computePatientAttentionFlags,
+  loadPatientAttentionContext,
+} from "../lib/doctorPatientAttention.js";
 
 async function requirePlatformAdmin(req: Request): Promise<{ ok: true; admin: ReturnType<typeof createAdminClient> } | { ok: false; status: number; error: string }> {
   const authHeader = req.headers.authorization;
@@ -25,30 +30,6 @@ async function requirePlatformAdmin(req: Request): Promise<{ ok: true; admin: Re
 
   if (!isPlatformAdmin) {
     return { ok: false, status: 403, error: "Admin access only" };
-  }
-
-  return { ok: true, admin };
-}
-
-async function requireSuperAdmin(req: Request): Promise<{ ok: true; admin: ReturnType<typeof createAdminClient> } | { ok: false; status: number; error: string }> {
-  const authHeader = req.headers.authorization;
-  if (!authHeader?.startsWith("Bearer ")) {
-    return { ok: false, status: 401, error: "Unauthorized" };
-  }
-
-  const token = authHeader.slice(7);
-  const admin = createAdminClient();
-  const { data: userData, error: userError } = await admin.auth.getUser(token);
-  if (userError || !userData.user) {
-    return { ok: false, status: 401, error: "Invalid session" };
-  }
-
-  const email = userData.user.email?.toLowerCase() ?? "";
-  const { data: roleRow } = await admin.from("user_roles").select("role").eq("user_id", userData.user.id).maybeSingle();
-  const isSuperAdmin = roleRow?.role === "super_admin" || email === "incognitoshimul@gmail.com";
-
-  if (!isSuperAdmin) {
-    return { ok: false, status: 403, error: "Only Super Admin can perform this action" };
   }
 
   return { ok: true, admin };
@@ -76,10 +57,10 @@ function omitLicenseNumber<T extends Record<string, unknown>>(row: T): Omit<T, "
   return rest;
 }
 
-/** Super Admin doctor list — bypasses client RLS (service role). */
+/** Platform admin doctor list — bypasses client RLS (service role). */
 export async function handleAdminListDoctors(req: Request, res: Response) {
   try {
-    const auth = await requireSuperAdmin(req);
+    const auth = await requirePlatformAdmin(req);
     if (!auth.ok) {
       res.status(auth.status).json({ error: auth.error });
       return;
@@ -156,12 +137,12 @@ export async function handleAdminListPatients(req: Request, res: Response) {
     }
 
     const doctorIds = [...new Set((patientRows ?? []).map((p) => p.assigned_doctor_id).filter(Boolean))] as string[];
-    let doctorMap = new Map<string, { id: string; name: string | null; doctor_id: string | null; email: string | null }>();
+    let doctorMap = new Map<string, { id: string; name: string | null; doctor_id: string | null; doctor_code: string | null; email: string | null }>();
 
     if (doctorIds.length) {
       const { data: doctorRows, error: doctorError } = await auth.admin
         .from("doctors")
-        .select("id, name, doctor_id, email")
+        .select("id, name, doctor_id, doctor_code, email")
         .in("id", doctorIds);
 
       if (doctorError) {
@@ -169,7 +150,7 @@ export async function handleAdminListPatients(req: Request, res: Response) {
         return;
       }
 
-      doctorMap = new Map((doctorRows ?? []).map((d) => [d.id as string, d as { id: string; name: string | null; doctor_id: string | null; email: string | null }]));
+      doctorMap = new Map((doctorRows ?? []).map((d) => [d.id as string, d as { id: string; name: string | null; doctor_id: string | null; doctor_code: string | null; email: string | null }]));
     }
 
     const patients = (patientRows ?? []).map((p) => ({
@@ -186,7 +167,7 @@ export async function handleAdminListPatients(req: Request, res: Response) {
 
 export async function handleAdminRejectDoctor(req: Request, res: Response) {
   try {
-    const auth = await requireSuperAdmin(req);
+    const auth = await requirePlatformAdmin(req);
     if (!auth.ok) {
       res.status(auth.status).json({ error: auth.error });
       return;
@@ -231,7 +212,7 @@ export async function handleAdminRejectDoctor(req: Request, res: Response) {
 
 export async function handleAdminApproveDoctor(req: Request, res: Response) {
   try {
-    const auth = await requireSuperAdmin(req);
+    const auth = await requirePlatformAdmin(req);
     if (!auth.ok) {
       res.status(auth.status).json({ error: auth.error });
       return;
@@ -278,7 +259,7 @@ export async function handleAdminApproveDoctor(req: Request, res: Response) {
 
 export async function handleAdminSuspendDoctor(req: Request, res: Response) {
   try {
-    const auth = await requireSuperAdmin(req);
+    const auth = await requirePlatformAdmin(req);
     if (!auth.ok) {
       res.status(auth.status).json({ error: auth.error });
       return;
@@ -296,6 +277,55 @@ export async function handleAdminSuspendDoctor(req: Request, res: Response) {
     res.json({ ok: true });
   } catch (e) {
     res.status(500).json({ error: e instanceof Error ? e.message : "Suspend failed" });
+  }
+}
+
+export async function handleAdminReinstateDoctor(req: Request, res: Response) {
+  try {
+    const auth = await requirePlatformAdmin(req);
+    if (!auth.ok) {
+      res.status(auth.status).json({ error: auth.error });
+      return;
+    }
+
+    const doctorUuid = req.params.id;
+    const { data: existing, error: fetchError } = await auth.admin
+      .from("doctors")
+      .select("doctor_id, doctor_code, status, user_id")
+      .eq("id", doctorUuid)
+      .maybeSingle();
+
+    if (fetchError || !existing) {
+      res.status(404).json({ error: "Doctor not found" });
+      return;
+    }
+
+    if (existing.status !== "suspended") {
+      res.status(400).json({ error: "Only suspended doctors can be reinstated" });
+      return;
+    }
+
+    const { data: allIds } = await auth.admin.from("doctors").select("doctor_id").not("doctor_id", "is", null);
+    const doctor_id = existing.doctor_id || nextDoctorId(allIds ?? []);
+    const doctor_code = existing.doctor_code || randomDoctorCode();
+
+    const { error: updateError } = await auth.admin
+      .from("doctors")
+      .update({ status: "approved", doctor_id, doctor_code, updated_at: new Date().toISOString() })
+      .eq("id", doctorUuid);
+
+    if (updateError) {
+      res.status(400).json({ error: updateError.message });
+      return;
+    }
+
+    if (existing.user_id) {
+      await auth.admin.from("profiles").update({ approval_status: "active" }).eq("user_id", existing.user_id);
+    }
+
+    res.json({ ok: true, doctor_id, doctor_code });
+  } catch (e) {
+    res.status(500).json({ error: e instanceof Error ? e.message : "Reinstate failed" });
   }
 }
 
@@ -369,6 +399,25 @@ function patientAssessmentStatus(
   return "none";
 }
 
+/** Crisis backfill must not block or fail the patient list response. */
+function scheduleDoctorCrisisAlertSync(
+  admin: ReturnType<typeof createAdminClient>,
+  doctorId: string,
+): void {
+  void import("../lib/crisisAlerts")
+    .then(({ syncCrisisAlertsForDoctorWellness }) => syncCrisisAlertsForDoctorWellness(admin, doctorId))
+    .catch((e) => {
+      console.warn(
+        "[doctor/patients] crisis alert sync failed:",
+        e instanceof Error ? e.message : e,
+      );
+    });
+}
+
+function logDoctorPatientsQueryError(label: string, error: { message: string } | null): void {
+  if (error) console.warn(`[doctor/patients] ${label}:`, error.message);
+}
+
 /** GET /doctor/patients — assigned patients for logged-in approved doctor (service role). */
 export async function handleDoctorPatients(req: Request, res: Response) {
   try {
@@ -392,29 +441,37 @@ export async function handleDoctorPatients(req: Request, res: Response) {
       return;
     }
 
-    await syncDoctorPatientLinks(admin, doctor.id);
+    try {
+      await syncDoctorPatientLinks(admin, doctor.id);
+    } catch (e) {
+      console.warn(
+        "[doctor/patients] relationship sync failed:",
+        e instanceof Error ? e.message : e,
+      );
+    }
 
-    const { data: relsRaw, error: relError } = await admin
-      .from("doctor_patient_relationships")
-      .select("patient_id, status, created_at")
-      .eq("doctor_id", doctor.id)
-      .eq("status", "active")
-      .order("created_at", { ascending: false });
+    const [relsResult, assignedResult] = await Promise.all([
+      admin
+        .from("doctor_patient_relationships")
+        .select("patient_id, status, created_at")
+        .eq("doctor_id", doctor.id)
+        .eq("status", "active")
+        .order("created_at", { ascending: false }),
+      admin.from("patients").select("id, created_at").eq("assigned_doctor_id", doctor.id),
+    ]);
 
-    if (relError) {
-      res.status(400).json({ error: relError.message });
+    if (relsResult.error) {
+      res.status(400).json({ error: relsResult.error.message });
       return;
     }
 
-    const relMap = new Map((relsRaw ?? []).map((r) => [r.patient_id, r]));
-    const { data: assignedRows } = await admin
-      .from("patients")
-      .select("id, created_at")
-      .eq("assigned_doctor_id", doctor.id);
-
-    for (const row of assignedRows ?? []) {
-      if (!relMap.has(row.id)) {
-        await ensureDoctorPatientRelationship(admin, doctor.id, row.id);
+    const relMap = new Map((relsResult.data ?? []).map((r) => [r.patient_id, r]));
+    const missingRels = (assignedResult.data ?? []).filter((row) => !relMap.has(row.id));
+    if (missingRels.length) {
+      await Promise.all(
+        missingRels.map((row) => ensureDoctorPatientRelationship(admin, doctor.id, row.id)),
+      );
+      for (const row of missingRels) {
         relMap.set(row.id, {
           patient_id: row.id,
           status: "active",
@@ -428,6 +485,7 @@ export async function handleDoctorPatients(req: Request, res: Response) {
     );
 
     const patientIds = [...new Set((rels ?? []).map((r) => r.patient_id))];
+
     let patientMap = new Map<string, Record<string, unknown>>();
 
     if (patientIds.length) {
@@ -443,44 +501,86 @@ export async function handleDoctorPatients(req: Request, res: Response) {
 
       patientMap = new Map((patientRows ?? []).map((p) => [p.id as string, p as Record<string, unknown>]));
 
-      const [wellness, moods, assessments, journals] = await Promise.all([
-        admin.from("patient_wellness_scores").select("patient_id, risk_level, wellness_score").in("patient_id", patientIds),
-        admin.from("mood_entries").select("patient_id, mood, entry_date, created_at, clinical_responses, is_clinical").in("patient_id", patientIds).order("entry_date", { ascending: false }),
-        admin.from("assessments").select("patient_id, status, created_at, assessment_type, severity, score, completed_at").in("patient_id", patientIds).order("completed_at", { ascending: false, nullsFirst: false }),
-        admin.from("journal_entries").select("patient_id, user_id, created_at").in("patient_id", patientIds).order("created_at", { ascending: false }),
-      ]);
+      const moodCutoff = new Date();
+      moodCutoff.setDate(moodCutoff.getDate() - 120);
+      const moodCutoffStr = moodCutoff.toISOString().slice(0, 10);
 
-      const userIds = [...new Set((patientRows ?? []).map((p) => p.user_id as string).filter(Boolean))];
-      let journalByUser: { user_id: string; created_at: string }[] = [];
-      if (userIds.length) {
-        const { data: userJournals } = await admin
-          .from("journal_entries")
-          .select("user_id, created_at")
-          .in("user_id", userIds)
-          .order("created_at", { ascending: false });
-        journalByUser = userJournals ?? [];
-      }
+      let patients: Record<string, unknown>[];
 
-      const wellnessMap = new Map((wellness.data ?? []).map((w) => [w.patient_id, w]));
-      const latestMoodMap = new Map<string, number>();
-      const lastCheckInMap = new Map<string, string>();
-      for (const m of moods.data ?? []) {
-        if (!latestMoodMap.has(m.patient_id)) {
-          const score = resolveMoodScore(m);
-          if (score != null) latestMoodMap.set(m.patient_id, score);
+      try {
+        const [wellness, moods, pendingAssessments, completedAssessments, journals] = await Promise.all([
+          admin.from("patient_wellness_scores").select("patient_id, risk_level, wellness_score").in("patient_id", patientIds),
+          admin
+            .from("mood_entries")
+            .select("patient_id, mood, entry_date, created_at, clinical_responses, is_clinical")
+            .in("patient_id", patientIds)
+            .gte("entry_date", moodCutoffStr)
+            .order("entry_date", { ascending: false }),
+          admin
+            .from("assessments")
+            .select("patient_id")
+            .in("patient_id", patientIds)
+            .in("status", ["pending", "in_progress"]),
+          admin
+            .from("assessments")
+            .select("patient_id, status, created_at, assessment_type, severity, score, completed_at")
+            .in("patient_id", patientIds)
+            .eq("status", "completed")
+            .order("completed_at", { ascending: false, nullsFirst: false })
+            .limit(500),
+          admin
+            .from("journal_entries")
+            .select("patient_id, user_id, created_at")
+            .in("patient_id", patientIds)
+            .order("created_at", { ascending: false })
+            .limit(500),
+        ]);
+
+        logDoctorPatientsQueryError("wellness", wellness.error);
+        logDoctorPatientsQueryError("mood_entries", moods.error);
+        logDoctorPatientsQueryError("pending_assessments", pendingAssessments.error);
+        logDoctorPatientsQueryError("completed_assessments", completedAssessments.error);
+        logDoctorPatientsQueryError("journal_entries", journals.error);
+
+        const userIds = [...new Set((patientRows ?? []).map((p) => p.user_id as string).filter(Boolean))];
+        let journalByUser: { user_id: string; created_at: string }[] = [];
+        if (userIds.length) {
+          const { data: userJournals, error: userJournalError } = await admin
+            .from("journal_entries")
+            .select("user_id, created_at")
+            .in("user_id", userIds)
+            .order("created_at", { ascending: false })
+            .limit(300);
+          logDoctorPatientsQueryError("journal_entries_by_user", userJournalError);
+          journalByUser = userJournals ?? [];
         }
-        if (!lastCheckInMap.has(m.patient_id)) lastCheckInMap.set(m.patient_id, m.entry_date);
-      }
 
-      const pendingMap = new Map<string, number>();
-      const completedMap = new Map<string, number>();
-      const lastAssessmentMap = new Map<string, string>();
-      const latestAssessmentSeverityMap = new Map<string, { severity: string; assessment_type: string }>();
-      for (const a of assessments.data ?? []) {
-        if (a.status === "pending" || a.status === "in_progress") {
+        const wellnessMap = new Map((wellness.data ?? []).map((w) => [w.patient_id, w]));
+        const attentionContext = await loadPatientAttentionContext(admin, doctor.id, patientIds);
+        const wellnessRiskSuppressed = applyWellnessSuppression(
+          wellnessMap,
+          attentionContext.activeCrisisPatientIds,
+          attentionContext.resolvedWellnessByPatient,
+        );
+        const latestMoodMap = new Map<string, number>();
+        const lastCheckInMap = new Map<string, string>();
+        for (const m of moods.data ?? []) {
+          if (!latestMoodMap.has(m.patient_id)) {
+            const score = resolveMoodScore(m);
+            if (score != null) latestMoodMap.set(m.patient_id, score);
+          }
+          if (!lastCheckInMap.has(m.patient_id)) lastCheckInMap.set(m.patient_id, m.entry_date);
+        }
+
+        const pendingMap = new Map<string, number>();
+        for (const a of pendingAssessments.data ?? []) {
           pendingMap.set(a.patient_id, (pendingMap.get(a.patient_id) ?? 0) + 1);
         }
-        if (a.status === "completed") {
+
+        const completedMap = new Map<string, number>();
+        const lastAssessmentMap = new Map<string, string>();
+        const latestAssessmentSeverityMap = new Map<string, { severity: string; assessment_type: string }>();
+        for (const a of completedAssessments.data ?? []) {
           completedMap.set(a.patient_id, (completedMap.get(a.patient_id) ?? 0) + 1);
           if (!latestAssessmentSeverityMap.has(a.patient_id) && a.severity) {
             latestAssessmentSeverityMap.set(a.patient_id, {
@@ -488,67 +588,82 @@ export async function handleDoctorPatients(req: Request, res: Response) {
               assessment_type: a.assessment_type as string,
             });
           }
+          if (!lastAssessmentMap.has(a.patient_id)) lastAssessmentMap.set(a.patient_id, a.created_at);
         }
-        if (!lastAssessmentMap.has(a.patient_id)) lastAssessmentMap.set(a.patient_id, a.created_at);
-      }
 
-      const userIdByPatient = new Map((patientRows ?? []).map((p) => [p.id as string, p.user_id as string]));
-      const lastJournalMap = new Map<string, string>();
-      const latestJournalByUser = new Map<string, string>();
-      for (const j of journalByUser) {
-        if (!latestJournalByUser.has(j.user_id)) latestJournalByUser.set(j.user_id, j.created_at);
-      }
-      for (const j of journals.data ?? []) {
-        if (j.patient_id && !lastJournalMap.has(j.patient_id)) {
-          lastJournalMap.set(j.patient_id, j.created_at);
+        const userIdByPatient = new Map((patientRows ?? []).map((p) => [p.id as string, p.user_id as string]));
+        const lastJournalMap = new Map<string, string>();
+        const latestJournalByUser = new Map<string, string>();
+        for (const j of journalByUser) {
+          if (!latestJournalByUser.has(j.user_id)) latestJournalByUser.set(j.user_id, j.created_at);
         }
-      }
-      for (const [patientId, userId] of userIdByPatient) {
-        if (!lastJournalMap.has(patientId)) {
-          const d = latestJournalByUser.get(userId);
-          if (d) lastJournalMap.set(patientId, d);
+        for (const j of journals.data ?? []) {
+          if (j.patient_id && !lastJournalMap.has(j.patient_id)) {
+            lastJournalMap.set(j.patient_id, j.created_at);
+          }
         }
-      }
+        for (const [patientId, userId] of userIdByPatient) {
+          if (!lastJournalMap.has(patientId)) {
+            const d = latestJournalByUser.get(userId);
+            if (d) lastJournalMap.set(patientId, d);
+          }
+        }
 
-      const patients = (rels ?? []).map((rel) => {
-        const p = patientMap.get(rel.patient_id);
-        const w = wellnessMap.get(rel.patient_id);
-        const lastCheckIn = lastCheckInMap.get(rel.patient_id) ?? null;
-        const daysSinceCheckIn = lastCheckIn ? daysBetween(lastCheckIn) : null;
-        const lastActivity = latestActivityDate(rel.patient_id, lastCheckInMap, lastJournalMap, lastAssessmentMap);
-        const daysSinceActivity = lastActivity ? daysBetween(lastActivity) : null;
-        const riskLevel = w?.risk_level as string | undefined;
-        const pendingCount = pendingMap.get(rel.patient_id) ?? 0;
-        const latestAssessment = latestAssessmentSeverityMap.get(rel.patient_id);
-        const elevatedAssessment =
-          latestAssessment &&
-          (["Moderate", "Moderately Severe", "Severe", "Elevated"].includes(latestAssessment.severity));
-        const needsAttention =
-          riskLevel === "high" ||
-          riskLevel === "critical" ||
-          pendingCount > 0 ||
-          elevatedAssessment ||
-          (daysSinceCheckIn != null && daysSinceCheckIn >= 60);
+        patients = (rels ?? []).map((rel) => {
+          const p = patientMap.get(rel.patient_id);
+          const w = wellnessMap.get(rel.patient_id);
+          const lastCheckIn = lastCheckInMap.get(rel.patient_id) ?? null;
+          const daysSinceCheckIn = lastCheckIn ? daysBetween(lastCheckIn) : null;
+          const lastActivity = latestActivityDate(rel.patient_id, lastCheckInMap, lastJournalMap, lastAssessmentMap);
+          const daysSinceActivity = lastActivity ? daysBetween(lastActivity) : null;
+          const pendingCount = pendingMap.get(rel.patient_id) ?? 0;
+          const latestAssessment = latestAssessmentSeverityMap.get(rel.patient_id);
+          const elevatedAssessment =
+            latestAssessment &&
+            (["Moderate", "Moderately Severe", "Severe", "Elevated"].includes(latestAssessment.severity));
+          const { needs_attention, is_high_risk } = computePatientAttentionFlags({
+            wellness: w ?? null,
+            hasActiveCrisisAlert: attentionContext.activeCrisisPatientIds.has(rel.patient_id),
+            hasActiveEarlyWarning: attentionContext.activeEarlyWarningPatientIds.has(rel.patient_id),
+            pendingAssessments: pendingCount,
+            elevatedAssessment: Boolean(elevatedAssessment),
+            daysSinceCheckIn: daysSinceCheckIn,
+            wellnessRiskSuppressed: wellnessRiskSuppressed.get(rel.patient_id) ?? true,
+          });
 
-        return {
+          return {
+            patient_id: rel.patient_id,
+            status: rel.status,
+            created_at: rel.created_at,
+            patients: p ?? null,
+            wellness: w ? { risk_level: w.risk_level, wellness_score: w.wellness_score } : null,
+            latest_mood: latestMoodMap.get(rel.patient_id) ?? null,
+            pending_assessments: pendingCount,
+            assessment_status: patientAssessmentStatus(pendingMap, completedMap, rel.patient_id),
+            latest_assessment: latestAssessment ?? null,
+            last_check_in_date: lastCheckIn,
+            days_since_last_check_in: daysSinceCheckIn,
+            days_since_activity: daysSinceActivity,
+            engagement_flag: daysSinceActivity != null && daysSinceActivity >= 60 && daysSinceActivity < 90 ? "watch" : daysSinceActivity != null && daysSinceActivity >= 90 ? "inactive" : null,
+            needs_attention,
+            is_high_risk,
+          };
+        });
+      } catch (e) {
+        console.warn(
+          "[doctor/patients] enrichment failed, returning basic list:",
+          e instanceof Error ? e.message : e,
+        );
+        patients = (rels ?? []).map((rel) => ({
           patient_id: rel.patient_id,
           status: rel.status,
           created_at: rel.created_at,
-          patients: p ?? null,
-          wellness: w ? { risk_level: w.risk_level, wellness_score: w.wellness_score } : null,
-          latest_mood: latestMoodMap.get(rel.patient_id) ?? null,
-          pending_assessments: pendingCount,
-          assessment_status: patientAssessmentStatus(pendingMap, completedMap, rel.patient_id),
-          latest_assessment: latestAssessment ?? null,
-          last_check_in_date: lastCheckIn,
-          days_since_last_check_in: daysSinceCheckIn,
-          days_since_activity: daysSinceActivity,
-          engagement_flag: daysSinceActivity != null && daysSinceActivity >= 60 && daysSinceActivity < 90 ? "watch" : daysSinceActivity != null && daysSinceActivity >= 90 ? "inactive" : null,
-          needs_attention: needsAttention,
-        };
-      });
+          patients: patientMap.get(rel.patient_id) ?? null,
+        }));
+      }
 
       res.json({ patients, doctor_id: doctor.id });
+      scheduleDoctorCrisisAlertSync(admin, doctor.id);
       return;
     }
 
@@ -560,6 +675,7 @@ export async function handleDoctorPatients(req: Request, res: Response) {
     }));
 
     res.json({ patients, doctor_id: doctor.id });
+    scheduleDoctorCrisisAlertSync(admin, doctor.id);
   } catch (e) {
     res.status(500).json({ error: e instanceof Error ? e.message : "Failed to load patients" });
   }

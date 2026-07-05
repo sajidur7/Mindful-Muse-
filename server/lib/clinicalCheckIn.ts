@@ -1,5 +1,7 @@
 import type { createAdminClient } from "./supabase";
-import { openai } from "./openai";
+import { openai, OPENAI_MODEL } from "./openai";
+import { buildCheckInCrisisSummary } from "./crisisAlertSummaries";
+import { insertCrisisAlertIfNeeded } from "./crisisAlerts";
 
 type AdminClient = ReturnType<typeof createAdminClient>;
 
@@ -249,9 +251,10 @@ export async function generateAiRecommendation(
 Wellness score: ${wellnessScore}/100. Mood: ${labels.mood}. Stress: ${labels.stress}. Sleep: ${labels.sleep}. Risk: ${labels.risk}.
 Significant emotion today: ${data.significant_emotion}. Do not diagnose. Warm, concise tone.`;
     const ai = await openai.chat.completions.create({
-      model: process.env.OPENAI_MODEL || "gpt-4o-mini",
+      model: OPENAI_MODEL,
+      temperature: 0.5,
       messages: [{ role: "user", content: prompt }],
-      max_tokens: 180,
+      max_tokens: 160,
     });
     return ai.choices[0]?.message?.content?.trim() ?? null;
   } catch {
@@ -431,23 +434,12 @@ export async function flagCrisisIfNeeded(
   if (!concerning) return;
 
   const alertRisk = data.self_harm_thoughts === "Often" || riskLevel === "critical" ? "critical" : "high";
-  const summary = `Clinical check-in risk screening: self-harm thoughts "${data.self_harm_thoughts ?? "N/A"}", hopeless "${data.hopeless ?? "N/A"}".`;
+  const summary = buildCheckInCrisisSummary(data);
 
-  const { data: existing } = await admin
-    .from("crisis_alerts")
-    .select("id")
-    .eq("patient_id", patientId)
-    .eq("status", "pending")
-    .gte("created_at", new Date(Date.now() - 86400000).toISOString())
-    .maybeSingle();
-
-  if (existing) return;
-
-  await admin.from("crisis_alerts").insert({
-    patient_id: patientId,
-    doctor_id: doctorId,
-    risk_level: alertRisk,
-    status: "pending",
+  await insertCrisisAlertIfNeeded(admin, {
+    patientId,
+    doctorId,
+    riskLevel: alertRisk,
     summary,
   });
 }

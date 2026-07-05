@@ -13,7 +13,6 @@ export default function PatientProfile() {
   const { patient, assignedDoctor, refresh, loading } = usePatientProfile();
   const [form, setForm] = useState({
     emergency_contact_name: '',
-    emergency_contact_phone: '',
     wellness_contact_email: '',
   });
   const [saving, setSaving] = useState(false);
@@ -22,7 +21,6 @@ export default function PatientProfile() {
     if (patient) {
       setForm({
         emergency_contact_name: patient.emergency_contact_name || '',
-        emergency_contact_phone: patient.emergency_contact_phone || '',
         wellness_contact_email: patient.wellness_contact_email || '',
       });
     }
@@ -110,10 +108,6 @@ export default function PatientProfile() {
             <div>
               <Label className="text-[13px]">Emergency Contact Name</Label>
               <Input value={form.emergency_contact_name} onChange={(e) => setForm({ ...form, emergency_contact_name: e.target.value })} className="rounded-xl mt-1.5 border-[#e0e0e0]" />
-            </div>
-            <div>
-              <Label className="text-[13px]">Emergency Contact Phone</Label>
-              <Input value={form.emergency_contact_phone} onChange={(e) => setForm({ ...form, emergency_contact_phone: e.target.value })} className="rounded-xl mt-1.5 border-[#e0e0e0]" />
             </div>
             <button type="button" onClick={save} disabled={saving || loading} className="mm-btn-primary disabled:opacity-50">
               {saving ? 'Saving...' : 'Save Changes'}

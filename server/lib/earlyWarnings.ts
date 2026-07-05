@@ -1,6 +1,9 @@
 import type { createAdminClient } from "./supabase";
 import { ASSESSMENT_TYPE_LABELS } from "./assessmentMetadata";
 import { isAssessmentSeverityConcerning, severityPhrase } from "./assessmentHelpers";
+import {
+  evaluateAssessmentCrisisTrigger,
+} from "./crisisAlertSummaries";
 import { analyzePatientForRecommendations, persistRecommendations } from "./recommendationEngine";
 import { refreshPatientWellnessScore } from "./wellnessScore";
 
@@ -293,6 +296,7 @@ export async function flagCrisisFromAssessment(
   patientId: string,
   doctorId: string | null,
   params: {
+    assessmentId?: string | null;
     assessmentType: string;
     answers: number[];
     score: number;
@@ -302,45 +306,16 @@ export async function flagCrisisFromAssessment(
 ): Promise<void> {
   if (!doctorId) return;
 
-  const label = assessmentLabel(params.assessmentType, params.title);
-  let alertRisk: "high" | "critical" | null = null;
-  let summary = "";
+  const trigger = evaluateAssessmentCrisisTrigger(params);
+  if (!trigger) return;
 
-  if (params.assessmentType === "phq9") {
-    const item9 = params.answers[8];
-    if (item9 != null && item9 >= 1) {
-      alertRisk = item9 >= 2 ? "critical" : "high";
-      summary = `${label}: patient endorsed self-harm thoughts (item 9 — ${["not at all", "several days", "more than half the days", "nearly every day"][item9] ?? "present"}).`;
-    } else if (params.score >= 20 || params.severity === "Severe") {
-      alertRisk = "critical";
-      summary = `${label}: severe depression screening result (${severityPhrase("phq9", params.severity)}).`;
-    } else if (params.score >= 15 || params.severity === "Moderately Severe") {
-      alertRisk = "high";
-      summary = `${label}: moderately severe depression screening (${severityPhrase("phq9", params.severity)}).`;
-    }
-  } else if (params.assessmentType === "gad7" && (params.score >= 15 || params.severity === "Severe")) {
-    alertRisk = "high";
-    summary = `${label}: severe anxiety screening (${severityPhrase("gad7", params.severity)}).`;
-  }
-
-  if (!alertRisk) return;
-
-  const { data: existing } = await admin
-    .from("crisis_alerts")
-    .select("id")
-    .eq("patient_id", patientId)
-    .eq("status", "pending")
-    .gte("created_at", new Date(Date.now() - 86400000).toISOString())
-    .maybeSingle();
-
-  if (existing) return;
-
-  await admin.from("crisis_alerts").insert({
-    patient_id: patientId,
-    doctor_id: doctorId,
-    risk_level: alertRisk,
-    status: "pending",
-    summary,
+  const { insertCrisisAlertIfNeeded } = await import("./crisisAlerts");
+  await insertCrisisAlertIfNeeded(admin, {
+    patientId,
+    doctorId,
+    riskLevel: trigger.riskLevel,
+    summary: trigger.summary,
+    assessmentId: params.assessmentId ?? null,
   });
 }
 
@@ -357,6 +332,7 @@ export async function runPostAssessmentClinicalFlow(
   admin: AdminClient,
   patientId: string,
   params: {
+    assessmentId?: string | null;
     assessmentType: string;
     answers: number[];
     score: number;
@@ -369,7 +345,7 @@ export async function runPostAssessmentClinicalFlow(
 
   await refreshPatientWellnessScore(admin, patientId);
   await computeAndPersistEarlyWarnings(admin, patientId, doctorId);
-  await flagCrisisFromAssessment(admin, patientId, doctorId, params);
+  // Crisis alerts are not created from routine assessment completion — use early warnings instead.
 
   if (shouldTriggerRecommendations(params.assessmentType, params.score, params.severity)) {
     const recs = await analyzePatientForRecommendations(admin, patientId);

@@ -6,13 +6,14 @@ import { Clock, User } from 'lucide-react';
 import { PatientLayout } from '@/layouts/PatientLayout';
 import { MMCard, MMEmptyState } from '@/components/design/MMPageHeader';
 import { ASSESSMENT_LABELS } from '@/lib/clinicalConstants';
-import { fetchPatientAssessments } from '@/lib/patientApi';
+import { fetchPatientAssessments, PatientApiError } from '@/lib/patientApi';
 import { useAuth } from '@/hooks/useAuth';
 import { cn } from '@/lib/utils';
 
 const ESTIMATED_MINUTES: Record<string, number> = {
   phq9: 5, gad7: 4, stress: 4, burnout: 4, sleep: 4,
   emotional_wellbeing: 4, weekly_reflection: 6, custom: 5,
+  ptsd: 5, mood_disorder: 8,
 };
 
 type Assessment = {
@@ -97,13 +98,18 @@ export default function PatientAssessments() {
   const { user } = useAuth();
   const [assessments, setAssessments] = useState<Assessment[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!user) return;
     setLoading(true);
+    setLoadError(null);
     fetchPatientAssessments()
       .then(({ assessments: rows }) => setAssessments((rows ?? []) as Assessment[]))
-      .catch(() => setAssessments([]))
+      .catch((err) => {
+        setAssessments([]);
+        setLoadError(err instanceof PatientApiError ? err.message : 'Could not load assessments');
+      })
       .finally(() => setLoading(false));
   }, [user?.id]);
 
@@ -122,6 +128,8 @@ export default function PatientAssessments() {
 
         {loading ? (
           <MMCard><MMEmptyState message="Loading assessments…" /></MMCard>
+        ) : loadError ? (
+          <MMCard><MMEmptyState message="Could not load assessments" hint={loadError} /></MMCard>
         ) : assessments.length === 0 ? (
           <MMCard><MMEmptyState message="No assessments assigned yet." hint="Your doctor will assign assessments when needed." /></MMCard>
         ) : (

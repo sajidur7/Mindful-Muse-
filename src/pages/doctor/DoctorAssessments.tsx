@@ -43,8 +43,15 @@ const CATEGORY_COLORS: Record<string, string> = {
   Sleep: 'bg-indigo-50 text-indigo-700',
   Wellbeing: 'bg-emerald-50 text-emerald-700',
   Reflection: 'bg-amber-50 text-amber-700',
+  Trauma: 'bg-rose-50 text-rose-700',
+  Mood: 'bg-violet-50 text-violet-700',
   Custom: 'bg-slate-100 text-slate-700',
 };
+
+function templateAssignLabel(t: AssessmentTemplateRow): string {
+  const mins = t.estimated_minutes ?? 5;
+  return `${t.title} · ${t.question_count} questions · ~${mins} min`;
+}
 
 export default function DoctorAssessments() {
   const { doctor } = useDoctorProfile();
@@ -178,11 +185,11 @@ export default function DoctorAssessments() {
   const allAssignable = [
     ...templates.filter((t) => t.assessment_type !== 'custom').map((t) => ({
       value: t.assessment_type,
-      label: `${t.title} (${t.question_count} q · ~${t.estimated_minutes ?? 5}m)`,
+      label: templateAssignLabel(t),
     })),
     ...customTemplates.map((ct) => ({
       value: `custom:${ct.id}`,
-      label: `${ct.name} (Custom · ${ct.questions?.length ?? 0} q)`,
+      label: `${ct.name} · Custom · ${ct.questions?.length ?? 0} questions`,
     })),
   ];
 

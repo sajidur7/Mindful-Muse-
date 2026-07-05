@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import {
@@ -12,52 +12,33 @@ import { StatCard } from '@/components/clinical/StatCard';
 import { PatientTimeline } from '@/components/clinical/PatientTimeline';
 import { WellnessScoreCard } from '@/components/clinical/WellnessScoreCard';
 import { usePatientProfile, usePatientTimeline } from '@/hooks/useClinical';
-import { fetchPatientDashboard } from '@/lib/patientApi';
+import { usePatientDashboardQuery } from '@/hooks/usePlatformQueries';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend } from 'recharts';
 import { MoodTrendPointTooltip } from '@/components/clinical/ClinicalChartTooltip';
 import { moodLabel, yAxisTickScale10, yAxisTickScale5 } from '@/lib/moodLabels';
 
-type MoodTrendPoint = {
-  date: string;
-  mood: number;
-  moodLabel: string;
-  stress: number | null;
-  stressLabel: string | null;
-  anxiety: number | null;
-  anxietyLabel: string | null;
-  sleep: number | null;
-  sleepLabel: string | null;
-  hoursSlept: number | null;
-};
-
 export default function PatientDashboard() {
   const { patient, refresh } = usePatientProfile();
   const { events, loading } = usePatientTimeline(patient?.id);
-  const [stats, setStats] = useState({
-    checkIns: 0,
-    pendingAssessments: 0,
-    weeklyMood: null as number | null,
-    weeklyMoodLabel: null as string | null,
-    stability: null as number | null,
-    streak: 0,
-  });
-  const [moodTrend, setMoodTrend] = useState<MoodTrendPoint[]>([]);
-  const [todayCheckIn, setTodayCheckIn] = useState(false);
-  const [wellness, setWellness] = useState<any>(null);
+  const { data } = usePatientDashboardQuery(patient?.id);
 
   useEffect(() => {
-    fetchPatientDashboard()
-      .then(async (data) => {
-        setStats(data.stats ?? stats);
-        setMoodTrend(data.moodTrend ?? []);
-        setTodayCheckIn(Boolean(data.todayCheckIn));
-        setWellness(data.wellness ?? null);
-        if (data.patient?.patient_id && !patient?.patient_id) {
-          refresh();
-        }
-      })
-      .catch(() => undefined);
-  }, [patient?.id]);
+    if (data?.patient?.patient_id && !patient?.patient_id) {
+      refresh();
+    }
+  }, [data?.patient?.patient_id, patient?.patient_id, refresh]);
+
+  const stats = data?.stats ?? {
+    checkIns: 0,
+    pendingAssessments: 0,
+    weeklyMood: null,
+    weeklyMoodLabel: null,
+    stability: null,
+    streak: 0,
+  };
+  const moodTrend = data?.moodTrend ?? [];
+  const todayCheckIn = Boolean(data?.todayCheckIn);
+  const wellness = data?.wellness ?? null;
 
   return (
     <PatientLayout>

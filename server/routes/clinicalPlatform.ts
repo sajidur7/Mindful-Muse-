@@ -1,6 +1,6 @@
 import type { Request, Response } from "express";
 import { createAdminClient } from "../lib/supabase";
-import { chatWithTool, openai } from "../lib/openai";
+import { openai, OPENAI_MODEL } from "../lib/openai";
 import { analyzePatientForRecommendations, persistRecommendations } from "../lib/recommendationEngine";
 import { computeAndPersistEarlyWarnings } from "../lib/earlyWarnings";
 import { refreshPatientWellnessScore } from "../lib/wellnessScore";
@@ -98,9 +98,10 @@ Data this week:
 Format as bullet points. End with "Recommended Action:" one line. Keep professional tone. No diagnosis.`;
 
       const ai = await openai.chat.completions.create({
-        model: process.env.OPENAI_MODEL || "gpt-4o-mini",
+        model: OPENAI_MODEL,
+        temperature: 0.4,
         messages: [{ role: "user", content: prompt }],
-        max_tokens: 400,
+        max_tokens: 320,
       });
       summaryText = ai.choices[0]?.message?.content ?? "";
       recommendedAction = summaryText.includes("Recommended Action:")
@@ -176,28 +177,34 @@ export async function handleGenerateClinicalReport(req: Request, res: Response) 
     if (!patientId || !doctorId) { res.status(400).json({ error: "patientId and doctorId required" }); return; }
 
     const { admin } = auth;
-    const { data: patient } = await admin.from("patients").select("patient_id, name, email").eq("id", patientId).single();
-    const { data: doctor } = await admin.from("doctors").select("name, clinic_name").eq("id", doctorId).single();
-    const { data: wellness } = await admin.from("patient_wellness_scores").select("*").eq("patient_id", patientId).maybeSingle();
-    const { data: summary } = await admin.from("patient_weekly_summaries").select("*").eq("patient_id", patientId).order("week_start", { ascending: false }).limit(1).maybeSingle();
-
     const thirtyDaysAgo = new Date();
     thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
+    const thirtyDaysStr = thirtyDaysAgo.toISOString().split("T")[0];
 
-    const [moods, assessments, alerts, notes] = await Promise.all([
-      admin.from("mood_entries").select("*").eq("patient_id", patientId).gte("entry_date", thirtyDaysAgo.toISOString().split("T")[0]).order("entry_date"),
+    const [patientRes, doctorRes, wellnessRes, summaryRes, moods, assessments, alerts, notes] = await Promise.all([
+      admin.from("patients").select("patient_id, name, email").eq("id", patientId).single(),
+      admin.from("doctors").select("name, clinic_name").eq("id", doctorId).single(),
+      admin.from("patient_wellness_scores").select("*").eq("patient_id", patientId).maybeSingle(),
+      admin.from("patient_weekly_summaries").select("*").eq("patient_id", patientId).order("week_start", { ascending: false }).limit(1).maybeSingle(),
+      admin.from("mood_entries").select("*").eq("patient_id", patientId).gte("entry_date", thirtyDaysStr).order("entry_date"),
       admin.from("assessments").select("*").eq("patient_id", patientId).order("created_at", { ascending: false }).limit(10),
       admin.from("crisis_alerts").select("*").eq("patient_id", patientId).order("created_at", { ascending: false }).limit(10),
       admin.from("clinical_notes").select("*").eq("patient_id", patientId).order("created_at", { ascending: false }).limit(5),
     ]);
 
+    const patient = patientRes.data;
+    const doctor = doctorRes.data;
+    const wellness = wellnessRes.data;
+    const summary = summaryRes.data;
+
     let aiNarrative = "";
     if (process.env.OPENAI_API_KEY) {
       const prompt = `Write a 2-paragraph clinical progress narrative for a monthly patient report. Patient ${patient?.patient_id}. Wellness score: ${wellness?.wellness_score ?? "N/A"}/100. Risk: ${wellness?.risk_level ?? "unknown"}. Mood entries last 30 days: ${moods.data?.length ?? 0}. No medical diagnosis. Professional tone.`;
       const ai = await openai.chat.completions.create({
-        model: process.env.OPENAI_MODEL || "gpt-4o-mini",
+        model: OPENAI_MODEL,
+        temperature: 0.4,
         messages: [{ role: "user", content: prompt }],
-        max_tokens: 350,
+        max_tokens: 280,
       });
       aiNarrative = ai.choices[0]?.message?.content ?? "";
     }

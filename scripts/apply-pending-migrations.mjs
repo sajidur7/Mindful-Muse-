@@ -15,6 +15,7 @@ const migrations = [
   "supabase/migrations/20260629000000_early_warnings.sql",
   "supabase/migrations/20260629000001_clinical_platform_v2_remaining.sql",
   "supabase/migrations/20260630000000_assessment_module_upgrade.sql",
+  "supabase/migrations/20260704000000_assessment_ptsd_mood_types.sql",
 ];
 
 for (const migration of migrations) {

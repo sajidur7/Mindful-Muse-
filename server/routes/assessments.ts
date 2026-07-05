@@ -3,9 +3,14 @@ import { computeAssessmentScore, getAssessmentQuestions } from "../lib/assessmen
 import {
   ASSESSMENT_TEMPLATE_META,
   ASSESSMENT_TYPE_LABELS,
-  VALID_ASSIGNMENT_TYPES,
   displayStatus,
+  doctorDisplayName,
   getMaxScore,
+  isAssignableStandardType,
+  lookupActiveTemplate,
+  normalizeAssessmentDeadline,
+  patientHasOpenAssessment,
+  dedupeCompletedAssessmentsForDisplay,
 } from "../lib/assessmentMetadata";
 import { generateAssessmentSummary } from "../lib/assessmentSummary";
 import { doctorHasPatient, requireApprovedDoctor, requirePatientUser } from "../lib/authHelpers";
@@ -59,7 +64,9 @@ export async function handleDoctorAssessmentTemplates(req: Request, res: Respons
       .eq("doctor_id", auth.doctor.id)
       .order("created_at", { ascending: false });
 
-    const standard = (dbTemplates ?? []).map((t) => {
+    const standard = (dbTemplates ?? [])
+      .filter((t) => t.assessment_type !== "custom")
+      .map((t) => {
       const meta = ASSESSMENT_TEMPLATE_META[t.assessment_type];
       return {
         ...t,
@@ -99,10 +106,13 @@ export async function handleDoctorAssignAssessment(req: Request, res: Response) 
     const patientId = String(req.body?.patient_id ?? "").trim();
     const assessmentType = String(req.body?.assessment_type ?? req.body?.assessmentType ?? "").trim();
     const customTemplateId = req.body?.custom_template_id ? String(req.body.custom_template_id) : null;
+    const standardTemplateId = req.body?.template_id ? String(req.body.template_id) : null;
     const title = typeof req.body?.title === "string" ? req.body.title.trim() : "";
     const patientMessage = typeof req.body?.message === "string" ? req.body.message.trim() : "";
     const description = typeof req.body?.description === "string" ? req.body.description.trim() : "";
-    const deadline = req.body?.due_date ?? req.body?.deadline ? String(req.body.due_date ?? req.body.deadline) : null;
+    const deadline = normalizeAssessmentDeadline(
+      req.body?.due_date ?? req.body?.deadline ? String(req.body.due_date ?? req.body.deadline) : null,
+    );
     const priority = ["high", "medium", "low"].includes(req.body?.priority) ? req.body.priority : "medium";
 
     if (!patientId) {
@@ -111,7 +121,23 @@ export async function handleDoctorAssignAssessment(req: Request, res: Response) 
     }
 
     const isCustom = assessmentType === "custom" || Boolean(customTemplateId);
-    if (!isCustom && !VALID_ASSIGNMENT_TYPES.has(assessmentType)) {
+    let resolvedType = assessmentType || "custom";
+
+    if (standardTemplateId && !isCustom) {
+      const dbTemplate = await lookupActiveTemplate(auth.admin, { templateId: standardTemplateId });
+      if (!dbTemplate) {
+        res.status(400).json({ error: "Assessment template not found" });
+        return;
+      }
+      resolvedType = dbTemplate.assessment_type;
+    }
+
+    if (!isCustom && !resolvedType) {
+      res.status(400).json({ error: "assessment_type or template_id required" });
+      return;
+    }
+
+    if (!isCustom && !(await isAssignableStandardType(auth.admin, resolvedType))) {
       res.status(400).json({ error: "Invalid assessment_type" });
       return;
     }
@@ -122,7 +148,11 @@ export async function handleDoctorAssignAssessment(req: Request, res: Response) 
       return;
     }
 
-    let resolvedType = assessmentType || "custom";
+    if (!isCustom && await patientHasOpenAssessment(auth.admin, patientId, resolvedType)) {
+      res.status(409).json({ error: "Patient already has an open assessment of this type" });
+      return;
+    }
+
     let resolvedTitle = title;
     let customQuestions: string[] | null = null;
     let templateId: string | null = customTemplateId;
@@ -140,9 +170,16 @@ export async function handleDoctorAssignAssessment(req: Request, res: Response) 
       customQuestions = req.body.questions.map((q: unknown) => String(q).trim()).filter(Boolean);
       resolvedType = "custom";
       resolvedTitle = resolvedTitle || "Custom Assessment";
+    } else if (!isCustom) {
+      const dbTemplate = await lookupActiveTemplate(auth.admin, {
+        assessmentType: resolvedType,
+        templateId: standardTemplateId,
+      });
+      if (dbTemplate?.title) {
+        resolvedTitle = resolvedTitle || dbTemplate.title;
+      }
     }
 
-    const meta = ASSESSMENT_TEMPLATE_META[resolvedType];
     const assessmentRow: Record<string, unknown> = {
       patient_id: patientId,
       assigned_by: auth.doctor.id,
@@ -266,7 +303,7 @@ export async function handleDoctorAssessmentDetail(req: Request, res: Response) 
 
     const { data: doctor } = await auth.admin
       .from("doctors")
-      .select("full_name, email")
+      .select("name, email, clinic_name")
       .eq("id", auth.doctor.id)
       .maybeSingle();
 
@@ -277,7 +314,7 @@ export async function handleDoctorAssessmentDetail(req: Request, res: Response) 
       },
       trend,
       history: historyRows,
-      assignedByDoctor: doctor?.full_name || doctor?.email || "Your doctor",
+      assignedByDoctor: doctorDisplayName(doctor),
     });
   } catch (e) {
     res.status(500).json({ error: e instanceof Error ? e.message : "Failed to load assessment" });
@@ -351,7 +388,7 @@ export async function handleDoctorPatientAssessmentHistory(req: Request, res: Re
       return;
     }
 
-    res.json({ history: data ?? [] });
+    res.json({ history: dedupeCompletedAssessmentsForDisplay(data ?? []) });
   } catch (e) {
     res.status(500).json({ error: e instanceof Error ? e.message : "Failed to load history" });
   }
@@ -530,10 +567,10 @@ export async function handlePatientAssessmentResult(req: Request, res: Response)
     if (assessment.assigned_by) {
       const { data: doc } = await auth.admin
         .from("doctors")
-        .select("full_name, email")
+        .select("name, email, clinic_name")
         .eq("id", assessment.assigned_by)
         .maybeSingle();
-      doctorName = doc?.full_name || doc?.email || doctorName;
+      doctorName = doctorDisplayName(doc);
     }
 
     const meta = ASSESSMENT_TEMPLATE_META[assessment.assessment_type];

@@ -8,6 +8,7 @@ import { Clock, User, TrendingDown, TrendingUp, Minus } from 'lucide-react';
 import { PatientLayout } from '@/layouts/PatientLayout';
 import {
   fetchPatientAssessmentDetail,
+  PatientApiError,
   startPatientAssessment,
   submitPatientAssessment,
 } from '@/lib/patientApi';
@@ -17,12 +18,12 @@ import { CheckCircle2 } from 'lucide-react';
 
 const ESTIMATED_MINUTES: Record<string, number> = {
   phq9: 5, gad7: 4, stress: 4, burnout: 4, sleep: 4,
-  emotional_wellbeing: 4, weekly_reflection: 6, custom: 5,
+  emotional_wellbeing: 4, weekly_reflection: 6, custom: 5, ptsd: 5, mood_disorder: 8,
 };
 
 const MAX_SCORES: Record<string, number> = {
   phq9: 27, gad7: 21, stress: 15, burnout: 15, sleep: 15,
-  emotional_wellbeing: 15, weekly_reflection: 15,
+  emotional_wellbeing: 15, weekly_reflection: 15, ptsd: 30, mood_disorder: 45,
 };
 
 export default function AssessmentTake() {
@@ -52,11 +53,23 @@ export default function AssessmentTake() {
         setAssessment(data);
         setQuestions(qs);
         setAnswers(new Array(qs.length).fill(-1));
-        await startPatientAssessment(assessmentId);
+        try {
+          await startPatientAssessment(assessmentId);
+        } catch (startErr) {
+          const msg = startErr instanceof PatientApiError ? startErr.message : 'Could not start assessment';
+          toast.error(msg);
+          if (startErr instanceof PatientApiError && startErr.status === 401) {
+            navigate('/patient/login');
+          }
+        }
       })
       .catch((e) => {
-        toast.error(e instanceof Error ? e.message : 'Assessment not found');
-        navigate('/patient/assessments');
+        toast.error(e instanceof PatientApiError ? e.message : 'Assessment not found');
+        if (e instanceof PatientApiError && e.status === 401) {
+          navigate('/patient/login');
+        } else {
+          navigate('/patient/assessments');
+        }
       });
   }, [assessmentId, navigate]);
 
@@ -75,6 +88,7 @@ export default function AssessmentTake() {
   };
 
   const submit = async () => {
+    if (submitting || done) return;
     if (answers.some((a) => a < 0)) {
       toast.error('Please answer all questions');
       return;
@@ -95,7 +109,11 @@ export default function AssessmentTake() {
       setDone(true);
       toast.success('Assessment submitted');
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : 'Failed to submit');
+      const msg = e instanceof PatientApiError ? e.message : 'Failed to submit';
+      toast.error(msg);
+      if (e instanceof PatientApiError && e.status === 401) {
+        navigate('/patient/login');
+      }
     } finally {
       setSubmitting(false);
     }

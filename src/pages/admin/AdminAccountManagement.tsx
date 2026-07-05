@@ -1,82 +1,51 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { motion } from 'framer-motion';
 import { toast } from 'sonner';
-import { CheckCircle, Clock, Shield, XCircle, Crown } from 'lucide-react';
+import { CheckCircle, Shield, XCircle, Crown } from 'lucide-react';
 import { SuperAdminLayout } from '@/layouts/SuperAdminLayout';
 import { MMCard, MMEmptyState } from '@/components/design/MMPageHeader';
 import { ClinicalRecordCard } from '@/components/design/ClinicalRecordCard';
 import { approvePlatformAdmin, rejectPlatformAdmin, promoteToSuperAdmin } from '@/lib/clinicalAdminActions';
-import { supabase } from '@/integrations/supabase/client';
+import { useAdminAccountsQuery } from '@/hooks/usePlatformQueries';
 import { useAuth } from '@/hooks/useAuth';
-
-type AdminRow = {
-  user_id: string;
-  full_name: string | null;
-  email: string | null;
-  approval_status: string;
-  created_at: string;
-  role: 'admin' | 'super_admin';
-};
+import { matchesListSearch } from '@/lib/listSearch';
 
 export default function AdminAccountManagement() {
-  const { isSuperAdmin } = useAuth();
-  const [admins, setAdmins] = useState<AdminRow[]>([]);
+  const { isAdmin, isSuperAdmin } = useAuth();
+  const queryClient = useQueryClient();
+  const [search, setSearch] = useState('');
+  const { data: admins = [], isLoading, error } = useAdminAccountsQuery();
 
-  const load = async () => {
-    const { data: roles } = await supabase
-      .from('user_roles')
-      .select('user_id, role')
-      .in('role', ['admin', 'super_admin']);
-
-    const ids = roles?.map((r) => r.user_id) ?? [];
-    if (!ids.length) {
-      setAdmins([]);
-      return;
+  useEffect(() => {
+    if (error) {
+      toast.error(error instanceof Error ? error.message : 'Failed to load admins');
     }
+  }, [error]);
 
-    const roleByUser = new Map(roles?.map((r) => [r.user_id, r.role as 'admin' | 'super_admin']) ?? []);
-    const { data: profiles } = await supabase
-      .from('profiles')
-      .select('user_id, full_name, email, approval_status, created_at')
-      .in('user_id', ids)
-      .order('created_at', { ascending: false });
-
-    setAdmins(
-      (profiles ?? []).map((p) => ({
-        ...p,
-        role: roleByUser.get(p.user_id) ?? 'admin',
-      })),
-    );
+  const invalidate = () => {
+    void queryClient.invalidateQueries({ queryKey: ['admin', 'accounts'] });
+    void queryClient.invalidateQueries({ queryKey: ['admin', 'dashboard-stats'] });
   };
 
-  useEffect(() => { load(); }, []);
-
   const approve = async (userId: string) => {
-    if (!isSuperAdmin) {
-      toast.error('Only Super Admin can approve admins');
-      return;
-    }
     const result = await approvePlatformAdmin(userId);
     if (result.error) {
       toast.error(result.error);
       return;
     }
     toast.success('Admin approved');
-    load();
+    invalidate();
   };
 
   const reject = async (userId: string) => {
-    if (!isSuperAdmin) {
-      toast.error('Only Super Admin can reject admins');
-      return;
-    }
     const result = await rejectPlatformAdmin(userId);
     if (result.error) {
       toast.error(result.error);
       return;
     }
     toast.success('Admin registration rejected');
-    load();
+    invalidate();
   };
 
   const promote = async (userId: string) => {
@@ -90,10 +59,21 @@ export default function AdminAccountManagement() {
       return;
     }
     toast.success('Admin promoted to Super Admin');
-    load();
+    invalidate();
   };
 
   const pending = admins.filter((a) => a.approval_status === 'pending' && a.role === 'admin');
+
+  const filteredAdmins = useMemo(
+    () =>
+      admins.filter((admin) =>
+        matchesListSearch(search, [admin.full_name, admin.email, admin.role]),
+      ),
+    [admins, search],
+  );
+
+  const hasSearch = search.trim().length > 0;
+  const loading = isLoading && !admins.length;
 
   return (
     <SuperAdminLayout>
@@ -102,11 +82,28 @@ export default function AdminAccountManagement() {
           Approve or reject admin registrations. Promote active admins to Super Admin.
         </p>
 
+        <input
+          type="search"
+          placeholder="Search by name or email..."
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          className="w-full max-w-md px-4 py-2.5 rounded-xl border border-slate-200 text-[14px] outline-none focus:border-[var(--nx-primary)] focus:ring-2 focus:ring-[rgba(83,71,206,0.15)]"
+        />
+
         <div className="space-y-3">
-          {admins.length === 0 ? (
+          {loading ? (
+            <MMCard><MMEmptyState message="Loading admins…" /></MMCard>
+          ) : admins.length === 0 ? (
             <MMCard><MMEmptyState message="No admin accounts registered." /></MMCard>
+          ) : filteredAdmins.length === 0 ? (
+            <MMCard>
+              <MMEmptyState
+                message="No admins match your search."
+                hint={hasSearch ? 'Try a different name or email.' : undefined}
+              />
+            </MMCard>
           ) : (
-            admins.map((admin) => (
+            filteredAdmins.map((admin) => (
               <ClinicalRecordCard
                 key={admin.user_id}
                 icon={admin.role === 'super_admin' ? Crown : Shield}
@@ -124,7 +121,7 @@ export default function AdminAccountManagement() {
                 ]}
                 actions={
                   <>
-                    {admin.approval_status === 'pending' && admin.role === 'admin' && isSuperAdmin && (
+                    {admin.approval_status === 'pending' && admin.role === 'admin' && isAdmin && (
                       <>
                         <button type="button" onClick={() => approve(admin.user_id)} className="mm-btn-primary inline-flex items-center gap-1.5 text-[13px] py-2 px-4">
                           <CheckCircle className="h-4 w-4" /> Approve
@@ -139,10 +136,8 @@ export default function AdminAccountManagement() {
                         <Crown className="h-4 w-4" /> Promote to Super Admin
                       </button>
                     )}
-                    {admin.approval_status === 'pending' && !isSuperAdmin && (
-                      <span className="inline-flex items-center gap-1 text-[12px] text-amber-700 px-2">
-                        <Clock className="h-4 w-4" /> Awaiting Super Admin
-                      </span>
+                    {admin.role === 'super_admin' && !isSuperAdmin && (
+                      <span className="text-[12px] text-[var(--nx-muted)] px-2">Super Admin account</span>
                     )}
                   </>
                 }

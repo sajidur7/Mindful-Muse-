@@ -1,7 +1,11 @@
 import OpenAI from "openai";
 
+export const OPENAI_MODEL = process.env.OPENAI_MODEL || "gpt-4o-mini";
+export const OPENAI_TIMEOUT_MS = Number(process.env.OPENAI_TIMEOUT_MS) || 45_000;
+
 const openai = new OpenAI({
   apiKey: process.env.OPENAI_API_KEY,
+  timeout: OPENAI_TIMEOUT_MS,
 });
 
 export async function chatWithTool<T>(
@@ -12,10 +16,12 @@ export async function chatWithTool<T>(
   toolDescription: string,
   parameters: Record<string, unknown>,
   temperature = 0.7,
+  maxTokens = 800,
 ): Promise<T> {
   const response = await openai.chat.completions.create({
     model,
     temperature,
+    max_tokens: maxTokens,
     messages: [
       { role: "system", content: systemPrompt },
       { role: "user", content: userMessage },

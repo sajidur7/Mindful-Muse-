@@ -1,38 +1,39 @@
-import { ReactNode } from 'react';
+import { memo, ReactNode, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { LucideIcon, LogOut, Search, Menu, ArrowLeft } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useAuth } from '@/hooks/useAuth';
 import { Input } from '@/components/ui/input';
-import { useState } from 'react';
 import { NotificationBell } from '@/components/design/NotificationBell';
 
-export type NexusNavItem = {
+export type MMNavItem = {
   to: string;
   label: string;
   icon: LucideIcon;
 };
 
-export type NexusNavSection = {
+export type MMNavSection = {
   title: string;
-  items: NexusNavItem[];
+  items: MMNavItem[];
 };
 
-export type NexusShellProps = {
+export type MMShellProps = {
   children: ReactNode;
   portalLabel: string;
   portalBadge?: string;
   portalSubtext?: string;
-  sections: NexusNavSection[];
-  mobileNavItems?: NexusNavItem[];
+  sections: MMNavSection[];
+  mobileNavItems?: MMNavItem[];
   showSearch?: boolean;
   headerExtra?: ReactNode;
   pageTitle?: string;
   backTo?: string;
   headerActions?: ReactNode;
+  /** Prefetch list data when hovering sidebar links */
+  onNavPrefetch?: (to: string) => void;
 };
 
-export function NexusShell({
+export const MMShell = memo(function MMShell({
   children,
   portalLabel,
   portalBadge,
@@ -44,7 +45,8 @@ export function NexusShell({
   pageTitle,
   backTo,
   headerActions,
-}: NexusShellProps) {
+  onNavPrefetch,
+}: MMShellProps) {
   const location = useLocation();
   const navigate = useNavigate();
   const { signOut, user } = useAuth();
@@ -69,6 +71,7 @@ export function NexusShell({
                 key={to}
                 to={to}
                 onClick={onNavigate}
+                onMouseEnter={() => onNavPrefetch?.(to)}
                 className={cn(
                   'flex items-center gap-3 px-3 py-2.5 rounded-input text-[14px] font-medium no-underline transition-colors',
                   isActive(to)
@@ -87,11 +90,11 @@ export function NexusShell({
   );
 
   return (
-    <div className="nexus-body h-screen cu-canvas flex overflow-hidden">
+    <div className="mm-body h-screen cu-canvas flex overflow-hidden">
       <aside className="hidden lg:flex fixed inset-y-0 left-0 z-30 w-[240px] flex-col bg-cu-white border-r border-cu-cloud h-screen">
         <div className="h-16 flex items-center px-5 shrink-0">
           <Link to="/" className="flex items-center gap-2.5 no-underline">
-            <div className="nexus-logo-mark w-8 h-8 flex items-center justify-center">
+            <div className="mm-logo-mark w-8 h-8 flex items-center justify-center">
               <span className="text-white text-xs font-semibold">MM</span>
             </div>
             <span className="font-semibold text-cu-ink text-[15px]">Mindful Muse</span>
@@ -204,7 +207,7 @@ export function NexusShell({
             {headerActions}
             <NotificationBell />
             <div className="flex items-center gap-2.5 pl-2 border-l border-cu-cloud">
-              <div className="nexus-logo-mark w-8 h-8 rounded-btn flex items-center justify-center text-xs font-medium">
+              <div className="mm-logo-mark w-8 h-8 rounded-btn flex items-center justify-center text-xs font-medium">
                 {(user?.email?.[0] ?? 'U').toUpperCase()}
               </div>
               <div className="hidden sm:block min-w-0">
@@ -226,6 +229,7 @@ export function NexusShell({
             <Link
               key={to}
               to={to}
+              onMouseEnter={() => onNavPrefetch?.(to)}
               className={cn(
                 'p-2.5 rounded-btn transition-colors',
                 isActive(to) ? 'text-cu-brand bg-cu-wash/40' : 'text-cu-charcoal',
@@ -238,4 +242,4 @@ export function NexusShell({
       </div>
     </div>
   );
-}
+});

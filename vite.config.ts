@@ -24,6 +24,18 @@ export default defineConfig(({ mode }) => {
       },
     },
     plugins: [react(), mode === "development" && componentTagger()].filter(Boolean),
+    build: {
+      rollupOptions: {
+        output: {
+          manualChunks: {
+            recharts: ['recharts'],
+            'framer-motion': ['framer-motion'],
+            supabase: ['@supabase/supabase-js'],
+            vendor: ['react', 'react-dom', 'react-router-dom', '@tanstack/react-query'],
+          },
+        },
+      },
+    },
     resolve: {
       alias: {
         "@": path.resolve(__dirname, "./src"),

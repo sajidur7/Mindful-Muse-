@@ -13,6 +13,7 @@ export type ChatThreadItem = {
 type ChatThreadProps = {
   messages: ChatThreadItem[];
   loading?: boolean;
+  typing?: boolean;
   emptyMessage?: string;
   className?: string;
 };
@@ -20,6 +21,7 @@ type ChatThreadProps = {
 export function ChatThread({
   messages,
   loading = false,
+  typing = false,
   emptyMessage = 'Say hello to start the conversation.',
   className,
 }: ChatThreadProps) {
@@ -27,7 +29,7 @@ export function ChatThread({
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages]);
+  }, [messages, typing]);
 
   return (
     <div className={cn('flex-1 overflow-y-auto p-4 space-y-3', className)}>
@@ -46,6 +48,9 @@ export function ChatThread({
             {msg.content}
           </ChatMessageBubble>
         ))
+      )}
+      {typing && (
+        <p className="text-xs text-muted-foreground animate-pulse px-1">Wellness AI is typing…</p>
       )}
       <div ref={messagesEndRef} />
     </div>

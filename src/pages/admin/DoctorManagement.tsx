@@ -1,13 +1,16 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { motion } from 'framer-motion';
 import { toast } from 'sonner';
-import { CheckCircle, Ban, Clock, Stethoscope, RotateCcw, ChevronDown, ChevronRight, XCircle, Users } from 'lucide-react';
+import { CheckCircle, Ban, Stethoscope, RotateCcw, ChevronDown, ChevronRight, XCircle, Users } from 'lucide-react';
 import { SuperAdminLayout } from '@/layouts/SuperAdminLayout';
 import { MMCard, MMEmptyState } from '@/components/design/MMPageHeader';
 import { ClinicalFilterPills, ClinicalRecordCard } from '@/components/design/ClinicalRecordCard';
 import { approveDoctor, suspendDoctor, reinstateDoctor, rejectDoctor } from '@/lib/clinicalAdminActions';
-import { fetchAdminDoctors, type AdminDoctor } from '@/lib/adminDoctorsApi';
+import { type AdminDoctor } from '@/lib/adminDoctorsApi';
+import { matchesListSearch } from '@/lib/listSearch';
 import { useAuth } from '@/hooks/useAuth';
+import { useAdminDoctorsQuery } from '@/hooks/usePlatformQueries';
 
 function statusBadge(status: string): { label: string; tone: 'success' | 'warning' | 'danger' | 'neutral' } {
   if (status === 'approved') return { label: 'Approved', tone: 'success' };
@@ -17,54 +20,68 @@ function statusBadge(status: string): { label: string; tone: 'success' | 'warnin
 }
 
 export default function DoctorManagement() {
-  const { isSuperAdmin } = useAuth();
-  const [doctors, setDoctors] = useState<AdminDoctor[]>([]);
+  const { isAdmin } = useAuth();
+  const queryClient = useQueryClient();
   const [filter, setFilter] = useState<'all' | 'pending' | 'approved' | 'suspended'>('all');
+  const [search, setSearch] = useState('');
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
-  const load = async () => {
-    try {
-      const data = await fetchAdminDoctors(filter, { includePatients: true });
-      setDoctors(data);
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Failed to load doctors');
-      setDoctors([]);
+  const { data: doctors = [], isFetching, error } = useAdminDoctorsQuery(filter, { includePatients: true });
+
+  useEffect(() => {
+    if (error) {
+      toast.error(error instanceof Error ? error.message : 'Failed to load doctors');
     }
+  }, [error]);
+
+  const invalidate = () => {
+    void queryClient.invalidateQueries({ queryKey: ['admin', 'doctors'] });
+    void queryClient.invalidateQueries({ queryKey: ['admin', 'dashboard-stats'] });
   };
 
-  useEffect(() => { load(); }, [filter]);
-
   const approve = async (id: string) => {
-    if (!isSuperAdmin) { toast.error('Only Super Admin can approve doctors'); return; }
     const result = await approveDoctor(id);
     if (result.error) { toast.error(result.error); return; }
     toast.success(`Approved! Doctor ID: ${result.doctor_id}, Code: ${result.doctor_code}`);
-    load();
+    invalidate();
   };
 
   const reject = async (id: string) => {
-    if (!isSuperAdmin) { toast.error('Only Super Admin can reject doctors'); return; }
     const result = await rejectDoctor(id);
     if (result.error) { toast.error(result.error); return; }
     toast.success('Doctor registration rejected');
-    load();
+    invalidate();
   };
 
   const suspend = async (id: string) => {
-    if (!isSuperAdmin) { toast.error('Only Super Admin can suspend doctors'); return; }
     const result = await suspendDoctor(id);
     if (result.error) { toast.error(result.error); return; }
     toast.success('Doctor suspended');
-    load();
+    invalidate();
   };
 
   const reinstate = async (id: string) => {
-    if (!isSuperAdmin) { toast.error('Only Super Admin can reinstate doctors'); return; }
     const result = await reinstateDoctor(id);
     if (result.error) { toast.error(result.error); return; }
     toast.success('Doctor reinstated');
-    load();
+    invalidate();
   };
+
+  const filteredDoctors = useMemo(
+    () =>
+      doctors.filter((doc) =>
+        matchesListSearch(search, [
+          doc.name,
+          doc.email,
+          doc.doctor_id,
+          doc.doctor_code,
+          doc.specialization,
+          doc.clinic_name,
+          doc.phone,
+        ]),
+      ),
+    [doctors, search],
+  );
 
   const toggleExpanded = (id: string) => {
     setExpandedId((prev) => (prev === id ? null : id));
@@ -83,11 +100,26 @@ export default function DoctorManagement() {
           onChange={(v) => setFilter(v as typeof filter)}
         />
 
+        <input
+          type="search"
+          placeholder="Search by name, doctor ID (MM-D###), code, email, or clinic..."
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          className="w-full max-w-md px-4 py-2.5 rounded-xl border border-slate-200 text-[14px] outline-none focus:border-[var(--nx-primary)] focus:ring-2 focus:ring-[rgba(83,71,206,0.15)]"
+        />
+
         <div className="space-y-3">
           {doctors.length === 0 ? (
             <MMCard><MMEmptyState message="No doctors found." /></MMCard>
+          ) : filteredDoctors.length === 0 ? (
+            <MMCard>
+              <MMEmptyState
+                message="No doctors match your search."
+                hint="Try a different name, doctor ID, code, or email."
+              />
+            </MMCard>
           ) : (
-            doctors.map((doc) => {
+            filteredDoctors.map((doc) => {
               const patientCount = doc.patient_count ?? doc.patients?.length ?? 0;
               const isExpanded = expandedId === doc.id;
 
@@ -115,7 +147,7 @@ export default function DoctorManagement() {
                             Patients
                           </button>
                         )}
-                        {doc.status === 'pending' && isSuperAdmin && (
+                        {doc.status === 'pending' && isAdmin && (
                           <>
                             <button type="button" onClick={() => approve(doc.id)} className="mm-btn-primary inline-flex items-center gap-1.5 text-[13px] py-2 px-4">
                               <CheckCircle className="h-4 w-4" /> Approve
@@ -125,20 +157,15 @@ export default function DoctorManagement() {
                             </button>
                           </>
                         )}
-                        {doc.status === 'approved' && isSuperAdmin && (
+                        {doc.status === 'approved' && isAdmin && (
                           <button type="button" onClick={() => suspend(doc.id)} className="mm-btn-secondary inline-flex items-center gap-1.5 text-[13px] py-2 px-4 text-rose-600 border-rose-200">
                             <Ban className="h-4 w-4" /> Suspend
                           </button>
                         )}
-                        {doc.status === 'suspended' && isSuperAdmin && (
+                        {doc.status === 'suspended' && isAdmin && (
                           <button type="button" onClick={() => reinstate(doc.id)} className="mm-btn-secondary inline-flex items-center gap-1.5 text-[13px] py-2 px-4">
                             <RotateCcw className="h-4 w-4" /> Reinstate
                           </button>
-                        )}
-                        {doc.status === 'pending' && !isSuperAdmin && (
-                          <span className="inline-flex items-center gap-1 text-[12px] text-amber-700 px-2">
-                            <Clock className="h-4 w-4" /> Awaiting Super Admin
-                          </span>
                         )}
                       </>
                     }

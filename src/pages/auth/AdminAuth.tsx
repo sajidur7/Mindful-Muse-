@@ -31,10 +31,7 @@ export function AdminLoginPage() {
       if (error) {
         const msg = error.message.toLowerCase();
         if (msg.includes('invalid login credentials')) {
-          toast.error(
-            'Login failed. Run scripts/ONE_STEP_SUPER_ADMIN.sql in Supabase SQL Editor, then npm run verify:admin. Use password 12345678 (8 chars).',
-            { duration: 10000 },
-          );
+          toast.error('Invalid email or password.', { duration: 10000 });
         } else {
           toast.error(error.message);
         }
@@ -97,9 +94,6 @@ export function AdminLoginPage() {
         <button type="submit" disabled={loading} className="mm-btn-primary w-full disabled:opacity-50">
           {loading ? 'Signing in...' : 'Sign In'}
         </button>
-        <p className="text-center text-[11px] text-[#7a7a7a]">
-          Super Admin: {SUPER_ADMIN_EMAIL} · Password min {MIN_PASSWORD_LENGTH} chars (default: 12345678)
-        </p>
         <p className="text-center text-[13px] text-cu-slate">
           Need admin access? <Link to="/admin/register" className="mm-link">Register as Admin</Link>
         </p>

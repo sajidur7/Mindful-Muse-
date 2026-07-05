@@ -37,39 +37,68 @@ export class PatientApiError extends Error {
   }
 }
 
-async function authFetch(path: string, init?: RequestInit) {
-  const { data: sessionData } = await supabase.auth.getSession();
-  const token = sessionData.session?.access_token;
-  if (!token) throw new PatientApiError("Not signed in", 401);
+const TOKEN_REFRESH_BUFFER_MS = 60_000;
 
-  let res: Response;
-  try {
-    res = await fetch(`${getApiBaseUrl()}${path}`, {
-      ...init,
-      headers: {
-        Authorization: `Bearer ${token}`,
-        ...(init?.body ? { "Content-Type": "application/json" } : {}),
-        ...init?.headers,
-      },
-    });
-  } catch (e) {
-    const isNetwork = e instanceof TypeError && /failed to fetch|network/i.test(e.message);
-    throw new PatientApiError(
-      isNetwork
-        ? "Could not reach the server. Run npm run dev and try again."
-        : e instanceof Error
-          ? e.message
-          : "Network error",
-      0,
-      "network_error",
-    );
+async function resolveAccessToken(forceRefresh = false): Promise<string> {
+  if (forceRefresh) {
+    const { data, error } = await supabase.auth.refreshSession();
+    if (error || !data.session?.access_token) {
+      throw new PatientApiError("Session expired. Please sign in again.", 401, "session_expired");
+    }
+    return data.session.access_token;
   }
 
-  const body = await res.json().catch(() => ({}));
-  if (!res.ok) {
+  const { data: { session } } = await supabase.auth.getSession();
+  if (!session?.access_token) {
+    throw new PatientApiError("Not signed in", 401, "not_signed_in");
+  }
+
+  const expiresAtMs = session.expires_at ? session.expires_at * 1000 : 0;
+  if (expiresAtMs && expiresAtMs - Date.now() < TOKEN_REFRESH_BUFFER_MS) {
+    return resolveAccessToken(true);
+  }
+
+  return session.access_token;
+}
+
+async function authFetch(path: string, init?: RequestInit) {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const token = await resolveAccessToken(attempt === 1);
+
+    let res: Response;
+    try {
+      res = await fetch(`${getApiBaseUrl()}${path}`, {
+        ...init,
+        headers: {
+          Authorization: `Bearer ${token}`,
+          ...(init?.body ? { "Content-Type": "application/json" } : {}),
+          ...init?.headers,
+        },
+      });
+    } catch (e) {
+      const isNetwork = e instanceof TypeError && /failed to fetch|network/i.test(e.message);
+      throw new PatientApiError(
+        isNetwork
+          ? "Could not reach the server. Run npm run dev and try again."
+          : e instanceof Error
+            ? e.message
+            : "Network error",
+        0,
+        "network_error",
+      );
+    }
+
+    const body = await res.json().catch(() => ({}));
+    if (res.ok) return body;
+
+    if (res.status === 401 && attempt === 0) {
+      continue;
+    }
+
     throw new PatientApiError(body.error || "Request failed", res.status, body.code);
   }
-  return body;
+
+  throw new PatientApiError("Session expired. Please sign in again.", 401, "session_expired");
 }
 
 async function authGet(path: string) {

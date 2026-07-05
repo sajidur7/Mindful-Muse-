@@ -6,17 +6,82 @@ import { buildMoodTrendFromEntries, computeDashboardTrendStats } from "../lib/mo
 import { ensureDoctorPatientRelationship, ensurePatientRecord } from "../lib/patientHelpers";
 import { analyzePatientForRecommendations, persistRecommendations } from "../lib/recommendationEngine";
 import { computeAssessmentScore, getAssessmentQuestions, LIKERT_LABELS } from "../lib/assessmentHelpers";
-import { displayStatus, getMaxScore } from "../lib/assessmentMetadata";
+import { displayStatus, doctorDisplayName, getMaxScore, ASSESSMENT_TYPE_LABELS, isAssignableStandardType, patientHasOpenAssessment, dedupeCompletedAssessmentsForDisplay } from "../lib/assessmentMetadata";
 import { generateAssessmentSummary } from "../lib/assessmentSummary";
 import { runPostAssessmentClinicalFlow } from "../lib/earlyWarnings";
+import { insertCrisisAlertIfNeeded } from "../lib/crisisAlerts";
+import { buildJournalCrisisSummary } from "../lib/crisisAlertSummaries";
 import { PENDING_REC_STATUSES } from "./assessments";
 import { handleSupabaseQueryError } from "../lib/dbErrors";
+import type { createAdminClient } from "../lib/supabase";
+
+type AdminClient = ReturnType<typeof createAdminClient>;
 
 const EARLY_WARNINGS_MIGRATION = "supabase/migrations/20260629000000_early_warnings.sql";
 const EARLY_WARNINGS_APPLY = "npm run apply:early-warnings";
 
+const MOOD_ENTRY_TREND_FIELDS =
+  "entry_date, mood, stress_level, anxiety_level, sleep_quality, stress_score, anxiety_score, hours_slept, clinical_responses, is_clinical";
+const WELLNESS_SCORE_SUMMARY_FIELDS =
+  "patient_id, wellness_score, engagement_score, risk_level, mood_component, journal_component, assessment_component, sleep_component, activity_component";
+const MOOD_ENTRY_CLINICAL_FIELDS =
+  "entry_date, mood, stress_level, anxiety_level, sleep_quality, clinical_responses, is_clinical, check_in_analysis";
+const PATIENT_CLINICAL_FIELDS =
+  "id, patient_id, user_id, name, email, wellness_contact_email, assigned_doctor_id, created_at";
+
 function todayStr() {
   return new Date().toISOString().split("T")[0];
+}
+
+async function resolveJournalCrisisAlertSummary(
+  admin: AdminClient,
+  params: {
+    journalEntryId: string | null;
+    riskLevel: string;
+    primaryMood: string | null;
+    summary: string | null;
+    riskReason?: string | null;
+    secondaryCues?: string[] | null;
+    contentSnippet?: string | null;
+  },
+): Promise<string> {
+  const trimmedSummary = params.summary?.trim() ?? "";
+  const isGenericSummary = !trimmedSummary || /^Mood:.*· Risk:/.test(trimmedSummary);
+
+  if (!isGenericSummary) return trimmedSummary;
+
+  if (params.journalEntryId) {
+    const { data: entry } = await admin
+      .from("journal_entries")
+      .select("content, mood_analysis_results(primary_mood, risk_level, secondary_cues)")
+      .eq("id", params.journalEntryId)
+      .maybeSingle();
+
+    const content =
+      params.contentSnippet ??
+      (typeof entry?.content === "string" ? entry.content : null);
+    const raw = entry?.mood_analysis_results;
+    const analysis = (Array.isArray(raw) ? raw[0] : raw) as
+      | { primary_mood?: string; risk_level?: string; secondary_cues?: string[] }
+      | null
+      | undefined;
+
+    return buildJournalCrisisSummary({
+      riskLevel: params.riskLevel,
+      primaryMood: analysis?.primary_mood ?? params.primaryMood,
+      riskReason: params.riskReason,
+      secondaryCues: params.secondaryCues ?? analysis?.secondary_cues,
+      contentSnippet: content,
+    });
+  }
+
+  return buildJournalCrisisSummary({
+    riskLevel: params.riskLevel,
+    primaryMood: params.primaryMood,
+    riskReason: params.riskReason,
+    secondaryCues: params.secondaryCues,
+    contentSnippet: params.contentSnippet,
+  });
 }
 
 function weekAgoStr() {
@@ -36,6 +101,23 @@ function enrichRecommendationRows(rows: RecommendationRow[]) {
     const patient = rec.patients;
     return {
       ...rec,
+      patient_name: patient?.name ?? null,
+      patient_code: patient?.patient_id ?? null,
+    };
+  });
+}
+
+type EarlyWarningRow = {
+  patient_id: string;
+  patients?: { patient_id?: string; name?: string | null } | null;
+  [key: string]: unknown;
+};
+
+function enrichEarlyWarningRows(rows: EarlyWarningRow[]) {
+  return rows.map((w) => {
+    const patient = w.patients;
+    return {
+      ...w,
       patient_name: patient?.name ?? null,
       patient_code: patient?.patient_id ?? null,
     };
@@ -63,11 +145,11 @@ export async function handlePatientDashboard(req: Request, res: Response) {
     const weekAgoStr = weekAgo.toISOString().split("T")[0];
 
     const [moods, assessments, streak, todayEntry, wellnessRow, journalCount] = await Promise.all([
-      auth.admin.from("mood_entries").select("*").eq("patient_id", patient.id).order("entry_date", { ascending: false }).limit(7),
+      auth.admin.from("mood_entries").select(MOOD_ENTRY_TREND_FIELDS).eq("patient_id", patient.id).order("entry_date", { ascending: false }).limit(7),
       auth.admin.from("assessments").select("id", { count: "exact", head: true }).eq("patient_id", patient.id).eq("status", "pending"),
       auth.admin.from("streaks").select("current_streak").eq("user_id", patient.user_id).maybeSingle(),
       auth.admin.from("mood_entries").select("id").eq("patient_id", patient.id).eq("entry_date", today).maybeSingle(),
-      auth.admin.from("patient_wellness_scores").select("*").eq("patient_id", patient.id).maybeSingle(),
+      auth.admin.from("patient_wellness_scores").select(WELLNESS_SCORE_SUMMARY_FIELDS).eq("patient_id", patient.id).maybeSingle(),
       auth.admin.from("journal_entries").select("id", { count: "exact", head: true }).eq("patient_id", patient.id),
     ]);
 
@@ -133,28 +215,27 @@ export async function handleDoctorDashboardStats(req: Request, res: Response) {
       return;
     }
 
-    const { data: rels, error: relError } = await auth.admin
-      .from("doctor_patient_relationships")
-      .select("patient_id")
-      .eq("doctor_id", auth.doctor.id)
-      .eq("status", "active");
+    const [relsRes, assignedRes] = await Promise.all([
+      auth.admin
+        .from("doctor_patient_relationships")
+        .select("patient_id")
+        .eq("doctor_id", auth.doctor.id)
+        .eq("status", "active"),
+      auth.admin.from("patients").select("id").eq("assigned_doctor_id", auth.doctor.id),
+    ]);
 
-    if (relError) {
-      res.status(400).json({ error: relError.message });
+    if (relsRes.error) {
+      res.status(400).json({ error: relsRes.error.message });
       return;
     }
 
-    const relPatientIds = new Set((rels ?? []).map((r) => r.patient_id));
-    const { data: assignedRows } = await auth.admin
-      .from("patients")
-      .select("id")
-      .eq("assigned_doctor_id", auth.doctor.id);
-
-    for (const row of assignedRows ?? []) {
-      if (!relPatientIds.has(row.id)) {
-        await ensureDoctorPatientRelationship(auth.admin, auth.doctor.id, row.id);
-        relPatientIds.add(row.id);
-      }
+    const relPatientIds = new Set((relsRes.data ?? []).map((r) => r.patient_id));
+    const missingRels = (assignedRes.data ?? []).filter((row) => !relPatientIds.has(row.id));
+    if (missingRels.length) {
+      await Promise.all(
+        missingRels.map((row) => ensureDoctorPatientRelationship(auth.admin, auth.doctor.id, row.id)),
+      );
+      for (const row of missingRels) relPatientIds.add(row.id);
     }
 
     const patientIds = [...relPatientIds];
@@ -270,15 +351,15 @@ export async function handleDoctorPatientClinicalData(req: Request, res: Respons
     }
 
     const [patientRes, moods, wellness, weekly, meds, goals, tags, interventions, assessmentHistory] = await Promise.all([
-      auth.admin.from("patients").select("*").eq("id", patientRecordId).single(),
-      auth.admin.from("mood_entries").select("*").eq("patient_id", patientRecordId).order("entry_date", { ascending: true }).limit(30),
-      auth.admin.from("patient_wellness_scores").select("*").eq("patient_id", patientRecordId).maybeSingle(),
-      auth.admin.from("patient_weekly_summaries").select("*").eq("patient_id", patientRecordId).order("week_start", { ascending: false }).limit(1).maybeSingle(),
-      auth.admin.from("patient_medications").select("*").eq("patient_id", patientRecordId).eq("active", true),
-      auth.admin.from("therapy_goals").select("*").eq("patient_id", patientRecordId).eq("status", "active"),
+      auth.admin.from("patients").select(PATIENT_CLINICAL_FIELDS).eq("id", patientRecordId).single(),
+      auth.admin.from("mood_entries").select(MOOD_ENTRY_CLINICAL_FIELDS).eq("patient_id", patientRecordId).order("entry_date", { ascending: true }).limit(30),
+      auth.admin.from("patient_wellness_scores").select(WELLNESS_SCORE_SUMMARY_FIELDS).eq("patient_id", patientRecordId).maybeSingle(),
+      auth.admin.from("patient_weekly_summaries").select("id, patient_id, week_start, summary, highlights, created_at").eq("patient_id", patientRecordId).order("week_start", { ascending: false }).limit(1).maybeSingle(),
+      auth.admin.from("patient_medications").select("id, name, dosage, frequency, active, start_date, end_date, notes").eq("patient_id", patientRecordId).eq("active", true),
+      auth.admin.from("therapy_goals").select("id, title, description, status, target_date, progress").eq("patient_id", patientRecordId).eq("status", "active"),
       auth.admin.from("patient_tags").select("tag").eq("patient_id", patientRecordId),
-      auth.admin.from("ai_interventions").select("*").eq("patient_id", patientRecordId).eq("status", "suggested"),
-      auth.admin.from("assessments").select("id, title, assessment_type, score, severity, status, completed_at, created_at").eq("patient_id", patientRecordId).order("completed_at", { ascending: false }).limit(15),
+      auth.admin.from("ai_interventions").select("id, title, description, status, priority, created_at").eq("patient_id", patientRecordId).eq("status", "suggested"),
+      auth.admin.from("assessments").select("id, title, assessment_type, score, severity, status, completed_at, created_at").eq("patient_id", patientRecordId).eq("status", "completed").order("completed_at", { ascending: false }).limit(20),
     ]);
 
     const patient = patientRes.data;
@@ -300,7 +381,7 @@ export async function handleDoctorPatientClinicalData(req: Request, res: Respons
     if (journalIds.length) {
       const { data: analyses } = await auth.admin
         .from("mood_analysis_results")
-        .select("*")
+        .select("journal_entry_id, primary_mood, intensity, sentiment_score, risk_level, secondary_cues, recommendations, quote")
         .in("journal_entry_id", journalIds);
       for (const a of analyses ?? []) {
         analysisMap.set(a.journal_entry_id, a);
@@ -331,7 +412,7 @@ export async function handleDoctorPatientClinicalData(req: Request, res: Respons
       goals: goals.data ?? [],
       tags: (tags.data ?? []).map((t) => t.tag),
       interventions: interventions.data ?? [],
-      assessments: assessmentHistory.data ?? [],
+      assessments: dedupeCompletedAssessmentsForDisplay(assessmentHistory.data ?? []),
     });
   } catch (e) {
     res.status(500).json({ error: e instanceof Error ? e.message : "Failed to load patient data" });
@@ -374,10 +455,10 @@ export async function handleDoctorPatientReportData(req: Request, res: Response)
     }
 
     const [moodsRes, assessmentsRes, alertsRes, messagesRes, journalRows] = await Promise.all([
-      auth.admin.from("mood_entries").select("*").eq("patient_id", patientRecordId).order("entry_date", { ascending: false }).limit(30),
-      auth.admin.from("assessments").select("*").eq("patient_id", patientRecordId).order("created_at", { ascending: false }),
-      auth.admin.from("crisis_alerts").select("*").eq("patient_id", patientRecordId).order("created_at", { ascending: false }).limit(20),
-      auth.admin.from("doctor_patient_messages").select("*").eq("patient_id", patientRecordId).eq("doctor_id", auth.doctor.id).order("created_at", { ascending: false }).limit(20),
+      auth.admin.from("mood_entries").select(MOOD_ENTRY_CLINICAL_FIELDS).eq("patient_id", patientRecordId).order("entry_date", { ascending: false }).limit(30),
+      auth.admin.from("assessments").select("id, title, assessment_type, score, severity, status, completed_at, created_at").eq("patient_id", patientRecordId).order("created_at", { ascending: false }),
+      auth.admin.from("crisis_alerts").select("id, risk_level, status, message, created_at, resolved_at").eq("patient_id", patientRecordId).order("created_at", { ascending: false }).limit(20),
+      auth.admin.from("doctor_patient_messages").select("id, message, sender_role, created_at, read_at").eq("patient_id", patientRecordId).eq("doctor_id", auth.doctor.id).order("created_at", { ascending: false }).limit(20),
       auth.admin
         .from("journal_entries")
         .select("id, title, created_at, user_id, patient_id")
@@ -543,7 +624,7 @@ export async function handlePatientCrisisAlert(req: Request, res: Response) {
       return;
     }
 
-    const { journalEntryId, riskLevel, primaryMood, summary } = req.body ?? {};
+    const { journalEntryId, riskLevel, primaryMood, summary, riskReason, secondaryCues, contentSnippet } = req.body ?? {};
     if (!["high", "critical"].includes(String(riskLevel))) {
       res.json({ skipped: true });
       return;
@@ -571,22 +652,43 @@ export async function handlePatientCrisisAlert(req: Request, res: Response) {
       return;
     }
 
-    const alertSummary = summary || `Mood: ${primaryMood || "Unknown"} · Risk: ${riskLevel}`;
-    const { data: alert, error } = await auth.admin.from("crisis_alerts").insert({
-      patient_id: patient.id,
-      doctor_id: doctorId,
-      journal_entry_id: journalEntryId ?? null,
-      risk_level: riskLevel,
-      status: "pending",
+    const alertSummary = await resolveJournalCrisisAlertSummary(auth.admin, {
+      journalEntryId: journalEntryId ?? null,
+      riskLevel: String(riskLevel),
+      primaryMood: primaryMood ?? null,
+      summary: typeof summary === "string" ? summary : null,
+      riskReason: typeof riskReason === "string" ? riskReason : null,
+      secondaryCues: Array.isArray(secondaryCues) ? secondaryCues : null,
+      contentSnippet: typeof contentSnippet === "string" ? contentSnippet : null,
+    });
+
+    await insertCrisisAlertIfNeeded(auth.admin, {
+      patientId: patient.id,
+      doctorId,
+      riskLevel: riskLevel as "high" | "critical",
       summary: alertSummary,
-    }).select().single();
+      journalEntryId: journalEntryId ?? null,
+    });
+
+    let alertQuery = auth.admin
+      .from("crisis_alerts")
+      .select("*")
+      .eq("patient_id", patient.id)
+      .order("created_at", { ascending: false })
+      .limit(1);
+
+    if (journalEntryId) {
+      alertQuery = alertQuery.eq("journal_entry_id", journalEntryId);
+    }
+
+    const { data: alert, error } = await alertQuery.maybeSingle();
 
     if (error) {
       res.status(400).json({ error: error.message });
       return;
     }
 
-    res.json({ alert });
+    res.json({ alert: alert ?? { skipped: true } });
   } catch (e) {
     res.status(500).json({ error: e instanceof Error ? e.message : "Failed to create alert" });
   }
@@ -619,16 +721,18 @@ export async function handleApproveRecommendation(req: Request, res: Response) {
 
     const type = assessmentType || rec.recommended_assessment_type;
 
-    const assessmentRow: Record<string, unknown> = {
-      patient_id: rec.patient_id,
-      assigned_by: auth.doctor.id,
-      assessment_type: type,
-      title: ASSESSMENT_TYPE_LABELS[type] || type.toUpperCase(),
-      status: "pending",
-    };
-    const reasonText = customReason || rec.reason;
-    if (reasonText) assessmentRow.description = reasonText;
-    await auth.admin.from("assessments").insert(assessmentRow);
+    if (!(await patientHasOpenAssessment(auth.admin, rec.patient_id, type))) {
+      const assessmentRow: Record<string, unknown> = {
+        patient_id: rec.patient_id,
+        assigned_by: auth.doctor.id,
+        assessment_type: type,
+        title: ASSESSMENT_TYPE_LABELS[type] || type.toUpperCase(),
+        status: "pending",
+      };
+      const reasonText = customReason || rec.reason;
+      if (reasonText) assessmentRow.description = reasonText;
+      await auth.admin.from("assessments").insert(assessmentRow);
+    }
 
     await auth.admin.from("ai_recommendations").update({
       status: "approved",
@@ -691,7 +795,7 @@ export async function handlePatientAssessments(req: Request, res: Response) {
 
     const { data, error } = await auth.admin
       .from("assessments")
-      .select("*, doctors:assigned_by(full_name, email)")
+      .select("*, doctors:assigned_by(name, email, clinic_name)")
       .eq("patient_id", patient.id)
       .in("status", ["pending", "in_progress", "completed"])
       .order("created_at", { ascending: false });
@@ -702,10 +806,10 @@ export async function handlePatientAssessments(req: Request, res: Response) {
     }
 
     const assessments = (data ?? []).map((a) => {
-      const doctor = a.doctors as { full_name?: string; email?: string } | null;
+      const doctor = a.doctors as { name?: string; email?: string; clinic_name?: string } | null;
       return {
         ...a,
-        assigned_by_name: doctor?.full_name || doctor?.email || null,
+        assigned_by_name: doctorDisplayName(doctor, ""),
         display_status: displayStatus(a.status, a.deadline),
         doctors: undefined,
       };
@@ -734,20 +838,20 @@ export async function handlePatientAssessmentDetail(req: Request, res: Response)
     const assessmentId = req.params.assessmentId;
     const { data: assessment, error } = await auth.admin
       .from("assessments")
-      .select("*, doctors:assigned_by(full_name, email)")
+      .select("*, doctors:assigned_by(name, email, clinic_name)")
       .eq("id", assessmentId)
       .eq("patient_id", patient.id)
       .maybeSingle();
 
     if (error || !assessment) {
-      res.status(404).json({ error: "Assessment not found" });
+      res.status(404).json({ error: error?.message || "Assessment not found" });
       return;
     }
 
-    const doctor = assessment.doctors as { full_name?: string; email?: string } | null;
+    const doctor = assessment.doctors as { name?: string; email?: string; clinic_name?: string } | null;
     const enriched = {
       ...assessment,
-      assigned_by_name: doctor?.full_name || doctor?.email || null,
+      assigned_by_name: doctorDisplayName(doctor, ""),
       doctors: undefined,
     };
 
@@ -930,7 +1034,7 @@ export async function handlePatientAssessmentSubmit(req: Request, res: Response)
       }
     }
 
-    const { error: updateErr } = await auth.admin
+    const { data: updated, error: updateErr } = await auth.admin
       .from("assessments")
       .update({
         status: "completed",
@@ -940,14 +1044,24 @@ export async function handlePatientAssessmentSubmit(req: Request, res: Response)
         ai_summary: aiSummary,
         completed_at: new Date().toISOString(),
       })
-      .eq("id", assessmentId);
+      .eq("id", assessmentId)
+      .eq("patient_id", patient.id)
+      .in("status", ["pending", "in_progress"])
+      .select("id")
+      .maybeSingle();
 
     if (updateErr) {
       res.status(400).json({ error: updateErr.message });
       return;
     }
 
+    if (!updated) {
+      res.status(400).json({ error: "Assessment already completed" });
+      return;
+    }
+
     await runPostAssessmentClinicalFlow(auth.admin, patient.id, {
+      assessmentId,
       assessmentType: assessment.assessment_type,
       answers,
       score,
@@ -955,6 +1069,19 @@ export async function handlePatientAssessmentSubmit(req: Request, res: Response)
       title: assessment.title,
       assignedBy: assessment.assigned_by,
     }).catch((err) => console.error("post-assessment clinical flow:", err));
+
+    if (assessment.assigned_by) {
+      const label = assessment.title || assessment.assessment_type;
+      const { error: msgErr } = await auth.admin.from("doctor_patient_messages").insert({
+        doctor_id: assessment.assigned_by,
+        patient_id: patient.id,
+        sender_role: "patient",
+        body: `Completed ${label} — score ${score}${severity ? ` (${severity})` : ""}. Results are ready for review.`,
+      });
+      if (msgErr && !msgErr.message.includes("does not exist")) {
+        console.error("assessment completion message:", msgErr.message);
+      }
+    }
 
     const trend =
       prevCompleted?.score != null ? score - Number(prevCompleted.score) : null;
@@ -1113,18 +1240,9 @@ export async function handleDoctorPatientTimeline(req: Request, res: Response) {
   }
 }
 
-const ASSESSMENT_TYPE_LABELS: Record<string, string> = {
-  phq9: "PHQ-9 Depression Screening",
-  gad7: "GAD-7 Anxiety Screening",
-  sleep: "Sleep Quality Assessment",
-  stress: "Stress Assessment",
-  burnout: "Burnout Assessment",
-  emotional_wellbeing: "Emotional Wellbeing",
-  weekly_reflection: "Weekly Reflection",
-};
-
 const VALID_ASSESSMENT_TYPES = new Set([
   "phq9", "gad7", "sleep", "stress", "burnout", "emotional_wellbeing", "weekly_reflection",
+  "ptsd", "mood_disorder", "custom",
 ]);
 
 /** GET /doctor/assessments — assessments assigned by logged-in doctor (service role) */
@@ -1173,7 +1291,7 @@ export async function handleDoctorCreateAssessment(req: Request, res: Response) 
       res.status(400).json({ error: "patient_id required" });
       return;
     }
-    if (!VALID_ASSESSMENT_TYPES.has(assessmentType)) {
+    if (!(VALID_ASSESSMENT_TYPES.has(assessmentType) || (await isAssignableStandardType(auth.admin, assessmentType)))) {
       res.status(400).json({ error: "Invalid assessment_type" });
       return;
     }
@@ -1181,6 +1299,11 @@ export async function handleDoctorCreateAssessment(req: Request, res: Response) 
     const allowed = await doctorHasPatient(auth.admin, auth.doctor.id, patientId);
     if (!allowed) {
       res.status(403).json({ error: "Patient not assigned to you" });
+      return;
+    }
+
+    if (await patientHasOpenAssessment(auth.admin, patientId, assessmentType)) {
+      res.status(409).json({ error: "Patient already has an open assessment of this type" });
       return;
     }
 
@@ -1486,6 +1609,9 @@ export async function handleDoctorListCrisisAlerts(req: Request, res: Response) 
       return;
     }
 
+    const { syncCrisisAlertsForDoctorWellness } = await import("../lib/crisisAlerts");
+    await syncCrisisAlertsForDoctorWellness(auth.admin, auth.doctor.id);
+
     const { data, error } = await auth.admin
       .from("crisis_alerts")
       .select("*, patients(patient_id, name, email)")
@@ -1575,7 +1701,7 @@ export async function handleDoctorListEarlyWarnings(req: Request, res: Response)
       return;
     }
 
-    res.json({ warnings: data ?? [] });
+    res.json({ warnings: enrichEarlyWarningRows((data ?? []) as EarlyWarningRow[]) });
   } catch (e) {
     res.status(500).json({ error: e instanceof Error ? e.message : "Failed to load early warnings" });
   }

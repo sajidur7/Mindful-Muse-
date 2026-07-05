@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { motion } from 'framer-motion';
 import { useNavigate } from 'react-router-dom';
-import { ImagePlus, Sparkles, X, MessageCircle, Shuffle } from 'lucide-react';
+import { ImagePlus, Sparkles, X, MessageCircle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { toast } from 'sonner';
@@ -10,6 +10,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { supabase } from '@/integrations/supabase/client';
 import { invokeFunction } from '@/lib/invokeFunction';
 import { createClinicalCrisisAlert, checkAiAssessmentRecommendations } from '@/lib/clinicalAlerts';
+import { buildJournalCrisisSummary } from '@/lib/crisisAlertSummaries';
 import { WellnessPageFrame } from '@/components/patient/WellnessPageFrame';
 
 export default function NewJournal() {
@@ -46,22 +47,32 @@ export default function NewJournal() {
     try {
       const entry = await createEntry.mutateAsync({ content });
 
-      const imageUrls: string[] = [];
-      for (const file of imageFiles) {
-        const filePath = `${user!.id}/${entry.id}/${Date.now()}-${file.name}`;
-        const { error: uploadError } = await supabase.storage.from('journal-images').upload(filePath, file);
-        if (uploadError) continue;
-        const { data: urlData } = supabase.storage.from('journal-images').getPublicUrl(filePath);
-        imageUrls.push(urlData.publicUrl);
-        await supabase.from('journal_images').insert({ journal_entry_id: entry.id, image_url: urlData.publicUrl });
-      }
+      const uploadImages = async () => {
+        const imageUrls: string[] = [];
+        await Promise.all(
+          imageFiles.map(async (file) => {
+            const filePath = `${user!.id}/${entry.id}/${Date.now()}-${file.name}`;
+            const { error: uploadError } = await supabase.storage.from('journal-images').upload(filePath, file);
+            if (uploadError) return;
+            const { data: urlData } = supabase.storage.from('journal-images').getPublicUrl(filePath);
+            imageUrls.push(urlData.publicUrl);
+            await supabase.from('journal_images').insert({ journal_entry_id: entry.id, image_url: urlData.publicUrl });
+          }),
+        );
+        return imageUrls;
+      };
 
-      await updateStreak.mutateAsync();
+      const pendingImageHints = imageFiles.length > 0 ? Array.from({ length: imageFiles.length }, () => 'attached') : [];
 
-      toast.info('Analyzing your mood with AI…');
-      const { data: analysisData, error: fnError } = await invokeFunction('analyze-mood', {
-        body: { content, imageUrls },
-      });
+      const [imageUrls, , analysisResult, patientResult] = await Promise.all([
+        uploadImages(),
+        updateStreak.mutateAsync(),
+        invokeFunction('analyze-mood', { body: { content, imageUrls: pendingImageHints } }),
+        supabase.from('patients').select('id').eq('user_id', user!.id).maybeSingle(),
+      ]);
+
+      const { data: analysisData, error: fnError } = analysisResult;
+      const patientRecord = patientResult.data;
 
       if (fnError || !analysisData) {
         toast.error('AI analysis failed — entry saved without analysis');
@@ -89,23 +100,29 @@ export default function NewJournal() {
         await supabase.from('journal_entries').update({ category: analysisData.entry_category }).eq('id', entry.id);
       }
 
-      const { data: patientRecord } = await supabase.from('patients').select('id').eq('user_id', user!.id).maybeSingle();
       if (patientRecord?.id) {
         await supabase.from('journal_entries').update({ patient_id: patientRecord.id }).eq('id', entry.id);
       }
 
       if (analysisData.risk_level === 'critical' || analysisData.risk_level === 'high') {
+        const alertSummary = buildJournalCrisisSummary({
+          riskLevel: analysisData.risk_level,
+          primaryMood: analysisData.primary_mood,
+          riskReason: analysisData.risk_reason,
+          secondaryCues: analysisData.secondary_cues,
+          contentSnippet: content.trim(),
+        });
         await createClinicalCrisisAlert({
           userId: user!.id,
           journalEntryId: entry.id,
           riskLevel: analysisData.risk_level,
           primaryMood: analysisData.primary_mood,
-          summary: `Mood: ${analysisData.primary_mood} · Risk: ${analysisData.risk_level}`,
+          summary: alertSummary,
         });
         toast.warning("If you're in crisis: Kaan Pete Roi 01779-554391 · Emergency 999", { duration: 10000 });
       }
 
-      if (patientRecord?.id) await checkAiAssessmentRecommendations(patientRecord.id);
+      if (patientRecord?.id) void checkAiAssessmentRecommendations(patientRecord.id);
 
       toast.success('Journal saved & analyzed!');
       navigate(`/journal/${entry.id}`);
@@ -153,26 +170,15 @@ export default function NewJournal() {
         </Button>
       </div>
 
-      <div className="grid sm:grid-cols-2 gap-3">
-        <button
-          type="button"
-          onClick={() => navigate('/patient/ai-chat')}
-          className="rounded-2xl border border-border/50 bg-card p-4 text-left hover:border-primary/30 transition-colors"
-        >
-          <MessageCircle className="h-5 w-5 text-primary mb-2" />
-          <p className="font-medium text-sm">Talk to AI instead</p>
-          <p className="text-xs text-muted-foreground mt-1">Light supportive chat — not saved as a journal</p>
-        </button>
-        <button
-          type="button"
-          onClick={() => navigate('/random-chat')}
-          className="rounded-2xl border border-border/50 bg-card p-4 text-left hover:border-primary/30 transition-colors"
-        >
-          <Shuffle className="h-5 w-5 text-primary mb-2" />
-          <p className="font-medium text-sm">Random patient chat</p>
-          <p className="text-xs text-muted-foreground mt-1">Anonymous FIFO match with any patient</p>
-        </button>
-      </div>
+      <button
+        type="button"
+        onClick={() => navigate('/patient/ai-chat')}
+        className="w-full rounded-2xl border border-border/50 bg-card p-4 text-left hover:border-primary/30 transition-colors"
+      >
+        <MessageCircle className="h-5 w-5 text-primary mb-2" />
+        <p className="font-medium text-sm">Talk to AI instead</p>
+        <p className="text-xs text-muted-foreground mt-1">Light supportive chat — not saved as a journal</p>
+      </button>
 
       <p className="text-xs text-center text-muted-foreground">
         Your journal is private. AI analysis helps understand your emotions.

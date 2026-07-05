@@ -1,6 +1,6 @@
 @import './styles/duplet-font.css';
 @import './styles/seline.css';
-@import './styles/nexus-design-tokens.css';
+@import './styles/mm-design-tokens.css';
 
 @tailwind base;
 @tailwind components;
@@ -49,61 +49,76 @@
     padding: 0 4px;
   }
 
-  .nexus-stat-grid {
+  .nexus-stat-grid,
+  .mm-stat-grid {
     display: grid;
     grid-template-columns: 1fr;
     gap: var(--cu-space-md);
   }
   @media (min-width: 480px) {
-    .nexus-stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .nexus-stat-grid,
+    .mm-stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   }
   @media (min-width: 1024px) {
-    .nexus-stat-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    .nexus-stat-grid,
+    .mm-stat-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   }
 
-  .nexus-stat-grid-wide {
+  .nexus-stat-grid-wide,
+  .mm-stat-grid-wide {
     display: grid;
     grid-template-columns: 1fr;
     gap: var(--cu-space-md);
   }
   @media (min-width: 480px) {
-    .nexus-stat-grid-wide { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .nexus-stat-grid-wide,
+    .mm-stat-grid-wide { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   }
   @media (min-width: 768px) {
-    .nexus-stat-grid-wide { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .nexus-stat-grid-wide,
+    .mm-stat-grid-wide { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   }
   @media (min-width: 1280px) {
-    .nexus-stat-grid-wide { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+    .nexus-stat-grid-wide,
+    .mm-stat-grid-wide { grid-template-columns: repeat(5, minmax(0, 1fr)); }
   }
 
   /* 5-card stat row — skips 3-col to avoid 3+2 orphan gap; full row from lg */
-  .nexus-stat-grid-5 {
+  .nexus-stat-grid-5,
+  .mm-stat-grid-5 {
     display: grid;
     grid-template-columns: 1fr;
     gap: var(--cu-space-md);
   }
   @media (min-width: 480px) {
-    .nexus-stat-grid-5 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .nexus-stat-grid-5,
+    .mm-stat-grid-5 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   }
   @media (min-width: 480px) and (max-width: 1023px) {
-    .nexus-stat-grid-5 > :last-child:nth-child(5) { grid-column: 1 / -1; }
+    .nexus-stat-grid-5 > :last-child:nth-child(5),
+    .mm-stat-grid-5 > :last-child:nth-child(5) { grid-column: 1 / -1; }
   }
   @media (min-width: 1024px) {
-    .nexus-stat-grid-5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+    .nexus-stat-grid-5,
+    .mm-stat-grid-5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
   }
 
-  .nexus-stat-grid-6 {
+  .nexus-stat-grid-6,
+  .mm-stat-grid-6 {
     display: grid;
     grid-template-columns: 1fr;
     gap: var(--cu-space-md);
   }
   @media (min-width: 480px) {
-    .nexus-stat-grid-6 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .nexus-stat-grid-6,
+    .mm-stat-grid-6 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   }
   @media (min-width: 768px) {
-    .nexus-stat-grid-6 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .nexus-stat-grid-6,
+    .mm-stat-grid-6 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   }
   @media (min-width: 1280px) {
-    .nexus-stat-grid-6 { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+    .nexus-stat-grid-6,
+    .mm-stat-grid-6 { grid-template-columns: repeat(6, minmax(0, 1fr)); }
   }
 }

@@ -24,11 +24,12 @@ import {
 } from '@/components/ui/alert-dialog';
 import { Search, Ban, CheckCircle, ShieldCheck, Shield, UserIcon, Eye, MoreHorizontal, UserPlus, UserMinus, Trash2, Crown } from 'lucide-react';
 import { toast } from 'sonner';
+import { matchesListSearch } from '@/lib/listSearch';
 
 export default function AdminUsers() {
   const navigate = useNavigate();
   const { isSuperAdmin, signOut } = useAuth();
-  const { data: users = [], isLoading } = useAdminUsers();
+  const { data: users = [], isLoading, isFetching } = useAdminUsers();
   const { data: userRoles = [] } = useAdminUserRoles();
   const blockUser = useBlockUser();
   const setUserRole = useSetUserRole();
@@ -40,10 +41,16 @@ export default function AdminUsers() {
   const [transferDialogOpen, setTransferDialogOpen] = useState(false);
   const [userToTransfer, setUserToTransfer] = useState<{ id: string; name: string } | null>(null);
 
-  const filtered = users.filter(u =>
-    (u.full_name || '').toLowerCase().includes(search.toLowerCase()) ||
-    (u.email || '').toLowerCase().includes(search.toLowerCase())
+  const filtered = users.filter((u) =>
+    matchesListSearch(search, [
+      u.full_name,
+      u.email,
+      u.trusted_email,
+      u.trusted_phone,
+    ]),
   );
+
+  const showInitialLoading = isLoading && !users.length;
 
   const getUserRole = (userId: string) => {
     const roles = userRoles.filter(r => r.user_id === userId).map(r => r.role);
@@ -174,14 +181,19 @@ export default function AdminUsers() {
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <h2 className="font-sans font-semibold text-xl">Users ({users.length})</h2>
+        <h2 className="font-sans font-semibold text-xl">
+          Users ({users.length})
+          {isFetching && users.length > 0 && (
+            <span className="ml-2 text-xs font-normal text-muted-foreground">Refreshing…</span>
+          )}
+        </h2>
         <div className="relative w-full sm:w-64">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
           <Input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search users..." className="pl-9" />
         </div>
       </div>
 
-      {isLoading ? (
+      {showInitialLoading ? (
         <div className="flex justify-center py-12"><div className="w-8 h-8 border-2 border-primary border-t-transparent rounded-full animate-spin" /></div>
       ) : (
         <>

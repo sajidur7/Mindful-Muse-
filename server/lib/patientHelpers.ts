@@ -42,12 +42,26 @@ export async function ensurePatientRecord(
   },
 ) {
   const wellness = params.wellnessEmail?.trim().toLowerCase() || null;
+  const normalizedEmail = params.email?.trim().toLowerCase() || "";
 
   let { data: patient } = await admin
     .from("patients")
     .select("*")
     .eq("user_id", params.userId)
     .maybeSingle();
+
+  if (!patient && normalizedEmail) {
+    const { data: emailMatches } = await admin
+      .from("patients")
+      .select("*")
+      .ilike("email", normalizedEmail)
+      .order("created_at", { ascending: true });
+
+    const claimable = (emailMatches ?? []).find(
+      (row) => !row.user_id || row.user_id === params.userId,
+    );
+    if (claimable) patient = claimable;
+  }
 
   if (!patient) {
     const patient_id = await nextPatientId(admin);
@@ -66,9 +80,10 @@ export async function ensurePatientRecord(
     patient = created;
   } else {
     const patch: Record<string, unknown> = {};
+    if (!patient.user_id) patch.user_id = params.userId;
     if (!patient.patient_id) patch.patient_id = await nextPatientId(admin);
     if (params.fullName && !patient.name) patch.name = params.fullName;
-    if (params.email && !patient.email) patch.email = params.email;
+    if (normalizedEmail && !patient.email) patch.email = params.email;
     if (wellness && !patient.wellness_contact_email) patch.wellness_contact_email = wellness;
 
     if (Object.keys(patch).length) {

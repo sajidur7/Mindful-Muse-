@@ -21,6 +21,7 @@ Guidelines:
 - confidence: 0-100 (how confident you are in the mood assessment)
 - intensity: 1-10 (emotional intensity)
 - risk_level: low, medium, high, or critical
+- risk_reason: when risk_level is high or critical, one concise sentence explaining why (cite specific themes or language from the entry; if self-harm or suicidal ideation is present, state that explicitly). Use null when risk_level is low or medium.
 - sentiment_score: -1.0 to 1.0 (negative to positive)
 - secondary_cues: array of 2-4 emotional keywords detected
 - recommendations: array of 3-5 short actionable self-care activities
@@ -44,6 +45,7 @@ Guidelines:
           confidence: { type: "number" },
           intensity: { type: "number" },
           risk_level: { type: "string", enum: ["low", "medium", "high", "critical"] },
+          risk_reason: { type: "string", nullable: true },
           sentiment_score: { type: "number" },
           secondary_cues: { type: "array", items: { type: "string" } },
           recommendations: { type: "array", items: { type: "string" } },
@@ -51,7 +53,7 @@ Guidelines:
           image_category: { type: "string", nullable: true },
           entry_category: { type: "string", enum: ["travel", "education", "work", "health", "relationships", "personal_growth", "creativity", "food", "fitness", "nature", "entertainment", "spirituality", "finance", "family", "social", "other"] },
         },
-        required: ["primary_mood", "confidence", "intensity", "risk_level", "sentiment_score", "secondary_cues", "recommendations", "quote", "entry_category"],
+        required: ["primary_mood", "confidence", "intensity", "risk_level", "risk_reason", "sentiment_score", "secondary_cues", "recommendations", "quote", "entry_category"],
         additionalProperties: false,
       },
       0.8,

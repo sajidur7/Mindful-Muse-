@@ -1,7 +1,9 @@
 import "dotenv/config";
 import express from "express";
 import cors from "cors";
-import { chatWithTool, openai } from "./lib/openai";
+import compression from "compression";
+import { chatWithTool, openai, OPENAI_MODEL } from "./lib/openai";
+import { storeDrawWords, takeCachedDrawWords } from "./lib/aiWordCache";
 import { createAdminClient, createUserClient } from "./lib/supabase";
 import { sendWellnessAlert } from "./lib/wellnessEmail";
 import {
@@ -54,7 +56,13 @@ import {
   handlePatientClinicalCheckIn,
   handleDoctorCheckInSummary,
 } from "./routes/clinicalCheckIn.js";
-import { handleAdminListDoctors, handleAdminListPatients, handleAdminApproveDoctor, handleAdminSuspendDoctor, handleAdminRejectDoctor, handleDoctorMe, handleDoctorPatients } from "./routes/adminDoctors.js";
+import { handleAdminListDoctors, handleAdminListPatients, handleAdminApproveDoctor, handleAdminSuspendDoctor, handleAdminRejectDoctor, handleAdminReinstateDoctor, handleDoctorMe, handleDoctorPatients } from "./routes/adminDoctors.js";
+import {
+  handleAdminListAdmins,
+  handleAdminApproveAdmin,
+  handleAdminRejectAdmin,
+  handleAdminPromoteAdmin,
+} from "./routes/adminAdmins.js";
 import {
   handleComputeWellnessScore,
   handleClinicalWeeklySummary,
@@ -69,11 +77,6 @@ import {
   handleAdminNotifications,
 } from "./routes/notifications.js";
 import {
-  handleRandomChatJoin,
-  handleRandomChatActive,
-  handleRandomChatLeave,
-} from "./routes/randomChat.js";
-import {
   handleDoctorPatientMessagesList,
   handleDoctorPatientMessageSend,
   handlePatientDoctorMessages,
@@ -85,6 +88,7 @@ const app = express();
 const PORT = Number(process.env.PORT) || 3002;
 
 app.use(cors({ origin: true }));
+app.use(compression({ threshold: 1024 }));
 app.use(express.json({ limit: "2mb" }));
 
 function requireOpenAI(_req: express.Request, res: express.Response, next: express.NextFunction) {
@@ -117,6 +121,7 @@ Guidelines:
 - confidence: 0-100 (how confident you are in the mood assessment)
 - intensity: 1-10 (emotional intensity)
 - risk_level: low, medium, high, or critical
+- risk_reason: when risk_level is high or critical, one concise sentence explaining why (cite specific themes or language from the entry; if self-harm or suicidal ideation is present, state that explicitly). Use null when risk_level is low or medium.
 - sentiment_score: -1.0 to 1.0 (negative to positive)
 - secondary_cues: array of 2-4 emotional keywords detected
 - recommendations: array of 3-5 short actionable self-care activities
@@ -124,13 +129,14 @@ Guidelines:
 - image_category: if images described, categorize as one of: happy memory, travel reflection, lonely moment, stressful day, peaceful mood, social connection, emotional expression, uncertain feeling (or null if no images)
 - entry_category: categorize the overall journal entry into ONE of: travel, education, work, health, relationships, personal_growth, creativity, food, fitness, nature, entertainment, spirituality, finance, family, social, other`;
 
+    const trimmedContent = String(content ?? "").slice(0, 4000);
     const userMessage =
       imageUrls && imageUrls.length > 0
-        ? `Journal entry:\n"${content}"\n\nThe user also attached ${imageUrls.length} image(s) to this entry.`
-        : `Journal entry:\n"${content}"`;
+        ? `Journal entry:\n"${trimmedContent}"\n\nThe user also attached ${imageUrls.length} image(s) to this entry.`
+        : `Journal entry:\n"${trimmedContent}"`;
 
     const analysis = await chatWithTool(
-      process.env.OPENAI_MODEL || "gpt-4o-mini",
+      OPENAI_MODEL,
       systemPrompt,
       userMessage,
       "analyze_mood",
@@ -142,6 +148,7 @@ Guidelines:
           confidence: { type: "number" },
           intensity: { type: "number" },
           risk_level: { type: "string", enum: ["low", "medium", "high", "critical"] },
+          risk_reason: { type: "string", nullable: true },
           sentiment_score: { type: "number" },
           secondary_cues: { type: "array", items: { type: "string" } },
           recommendations: { type: "array", items: { type: "string" } },
@@ -149,10 +156,11 @@ Guidelines:
           image_category: { type: "string", nullable: true },
           entry_category: { type: "string", enum: ["travel", "education", "work", "health", "relationships", "personal_growth", "creativity", "food", "fitness", "nature", "entertainment", "spirituality", "finance", "family", "social", "other"] },
         },
-        required: ["primary_mood", "confidence", "intensity", "risk_level", "sentiment_score", "secondary_cues", "recommendations", "quote", "entry_category"],
+        required: ["primary_mood", "confidence", "intensity", "risk_level", "risk_reason", "sentiment_score", "secondary_cues", "recommendations", "quote", "entry_category"],
         additionalProperties: false,
       },
-      0.8,
+      0.5,
+      650,
     );
 
     res.json(analysis);
@@ -162,31 +170,60 @@ Guidelines:
   }
 });
 
+const WELLNESS_CHAT_SYSTEM =
+  "You are a warm, concise mental wellness companion for Mindful Muse. Offer empathetic listening and gentle coping ideas. Keep replies under 120 words. Never diagnose. If someone mentions self-harm or crisis, encourage emergency services or a trusted person immediately.";
+
+function sanitizeWellnessMessages(messages: { role: string; content: string }[]) {
+  return messages
+    .filter((m) => m?.content && (m.role === "user" || m.role === "assistant"))
+    .slice(-12)
+    .map((m) => ({ role: m.role as "user" | "assistant", content: String(m.content).slice(0, 2000) }));
+}
+
 app.post("/functions/v1/wellness-chat", requireOpenAI, async (req, res) => {
   try {
-    const { messages } = req.body as { messages?: { role: string; content: string }[] };
+    const { messages, stream: wantStream } = req.body as {
+      messages?: { role: string; content: string }[];
+      stream?: boolean;
+    };
     if (!Array.isArray(messages) || messages.length === 0) {
       res.status(400).json({ error: "messages required" });
       return;
     }
 
-    const sanitized = messages
-      .filter((m) => m?.content && (m.role === "user" || m.role === "assistant"))
-      .slice(-12)
-      .map((m) => ({ role: m.role as "user" | "assistant", content: String(m.content).slice(0, 2000) }));
+    const sanitized = sanitizeWellnessMessages(messages);
+    const chatMessages = [{ role: "system" as const, content: WELLNESS_CHAT_SYSTEM }, ...sanitized];
+
+    if (wantStream) {
+      res.setHeader("Content-Type", "text/event-stream");
+      res.setHeader("Cache-Control", "no-cache");
+      res.setHeader("Connection", "keep-alive");
+      res.flushHeaders?.();
+
+      const completion = await openai.chat.completions.create({
+        model: OPENAI_MODEL,
+        temperature: 0.6,
+        max_tokens: 320,
+        stream: true,
+        messages: chatMessages,
+      });
+
+      for await (const chunk of completion) {
+        const content = chunk.choices[0]?.delta?.content;
+        if (content) {
+          res.write(`data: ${JSON.stringify({ content })}\n\n`);
+        }
+      }
+      res.write("data: [DONE]\n\n");
+      res.end();
+      return;
+    }
 
     const response = await openai.chat.completions.create({
-      model: process.env.OPENAI_MODEL || "gpt-4o-mini",
-      temperature: 0.7,
-      max_tokens: 400,
-      messages: [
-        {
-          role: "system",
-          content:
-            "You are a warm, concise mental wellness companion for Mindful Muse. Offer empathetic listening and gentle coping ideas. Keep replies under 120 words. Never diagnose. If someone mentions self-harm or crisis, encourage emergency services or a trusted person immediately.",
-        },
-        ...sanitized,
-      ],
+      model: OPENAI_MODEL,
+      temperature: 0.6,
+      max_tokens: 320,
+      messages: chatMessages,
     });
 
     const reply = response.choices[0]?.message?.content?.trim();
@@ -194,7 +231,9 @@ app.post("/functions/v1/wellness-chat", requireOpenAI, async (req, res) => {
     res.json({ reply });
   } catch (e) {
     console.error("wellness-chat error:", e);
-    res.status(500).json({ error: e instanceof Error ? e.message : "Unknown error" });
+    if (!res.headersSent) {
+      res.status(500).json({ error: e instanceof Error ? e.message : "Unknown error" });
+    }
   }
 });
 
@@ -207,9 +246,9 @@ app.post("/functions/v1/generate-quiz", async (req, res) => {
     const { roundNumber = 1 } = req.body;
 
     const quiz = await chatWithTool(
-      process.env.OPENAI_MODEL || "gpt-4o-mini",
-      "You are a fun trivia quiz generator for university students in Bangladesh. Generate interesting, varied questions suitable for a casual game between friends.",
-      `Generate a unique trivia question for round ${roundNumber}.`,
+      OPENAI_MODEL,
+      "Generate one fun trivia question for Bangladeshi university students. Keep question and options short.",
+      `Round ${roundNumber}: one multiple-choice trivia question, 4 options.`,
       "create_quiz_question",
       "Create a multiple choice trivia question with 4 options",
       {
@@ -223,6 +262,8 @@ app.post("/functions/v1/generate-quiz", async (req, res) => {
         required: ["question", "options", "correctIndex", "difficulty"],
         additionalProperties: false,
       },
+      0.8,
+      280,
     );
 
     if (!quiz.question || !Array.isArray(quiz.options) || quiz.options.length !== 4) {
@@ -249,12 +290,18 @@ app.post("/functions/v1/generate-draw-word", async (req, res) => {
       throw new Error("OPENAI_API_KEY not configured");
     }
 
-    const { count = 5 } = req.body;
+    const count = Math.min(Math.max(Number(req.body?.count) || 5, 1), 15);
+    const cached = takeCachedDrawWords(count);
+    if (cached) {
+      res.json({ words: cached });
+      return;
+    }
 
+    const batchSize = Math.max(count, 12);
     const result = await chatWithTool<{ words: string[] }>(
-      process.env.OPENAI_MODEL || "gpt-4o-mini",
-      "You generate unique, creative drawing words for a Draw & Guess game. Words should be simple enough to draw but fun and varied.",
-      `Generate ${count} unique, creative, fun drawing words.`,
+      OPENAI_MODEL,
+      "Generate simple, drawable nouns for a Draw & Guess game. One or two words each.",
+      `Return ${batchSize} unique drawing words.`,
       "provide_words",
       "Return a list of drawing words",
       {
@@ -265,14 +312,19 @@ app.post("/functions/v1/generate-draw-word", async (req, res) => {
         required: ["words"],
         additionalProperties: false,
       },
-      1.2,
+      0.9,
+      120,
     );
 
     if (!Array.isArray(result.words) || result.words.length === 0) {
       throw new Error("Invalid words");
     }
 
-    res.json({ words: result.words });
+    const words = result.words;
+    if (words.length > count) {
+      storeDrawWords(words.slice(count));
+    }
+    res.json({ words: words.slice(0, count) });
   } catch (e) {
     console.error("generate-draw-word error:", e);
     const shuffled = [...FALLBACK_WORDS].sort(() => Math.random() - 0.5);
@@ -369,9 +421,9 @@ app.post("/functions/v1/weekly-reflection", requireOpenAI, async (req, res) => {
     });
 
     const reflection = await chatWithTool(
-      process.env.OPENAI_MODEL || "gpt-4o-mini",
-      "You are a compassionate AI wellness companion analyzing a Bangladeshi university student's weekly emotional journal data. Generate a supportive, insightful weekly reflection in English.",
-      `Here's the user's mood data from this past week (${entries.length} entries):\n${JSON.stringify(moodData, null, 2)}`,
+      OPENAI_MODEL,
+      "Compassionate wellness companion for a Bangladeshi university student. Brief, supportive weekly reflection in English.",
+      `Past week (${entries.length} entries): ${JSON.stringify(moodData)}`,
       "generate_reflection",
       "Generate a structured weekly emotional reflection",
       {
@@ -386,6 +438,7 @@ app.post("/functions/v1/weekly-reflection", requireOpenAI, async (req, res) => {
         additionalProperties: false,
       },
       0.35,
+      450,
     );
 
     const moodCounts: Record<string, number> = {};
@@ -497,6 +550,11 @@ app.get("/admin/patients", handleAdminListPatients);
 app.post("/admin/doctors/:id/approve", handleAdminApproveDoctor);
 app.post("/admin/doctors/:id/suspend", handleAdminSuspendDoctor);
 app.post("/admin/doctors/:id/reject", handleAdminRejectDoctor);
+app.post("/admin/doctors/:id/reinstate", handleAdminReinstateDoctor);
+app.get("/admin/admins", handleAdminListAdmins);
+app.post("/admin/admins/:userId/approve", handleAdminApproveAdmin);
+app.post("/admin/admins/:userId/reject", handleAdminRejectAdmin);
+app.post("/admin/admins/:userId/promote", handleAdminPromoteAdmin);
 app.get("/doctor/me", handleDoctorMe);
 app.get("/doctor/patients", handleDoctorPatients);
 app.get("/doctor/dashboard/stats", handleDoctorDashboardStats);
@@ -505,9 +563,6 @@ app.patch("/patient/me", handleUpdatePatientMe);
 app.get("/patient/check-in/today", handlePatientCheckInToday);
 app.post("/patient/check-in", handlePatientClinicalCheckIn);
 app.get("/doctor/patients/:id/check-in-summary", handleDoctorCheckInSummary);
-app.post("/patient/random-chat/join", handleRandomChatJoin);
-app.get("/patient/random-chat/active", handleRandomChatActive);
-app.post("/patient/random-chat/leave", handleRandomChatLeave);
 app.get("/patient/dashboard", handlePatientDashboard);
 app.get("/patient/analytics", handlePatientAnalytics);
 app.get("/patient/assessments", handlePatientAssessments);

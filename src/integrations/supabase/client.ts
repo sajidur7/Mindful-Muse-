@@ -5,6 +5,42 @@ import type { Database } from './types';
 const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL;
 const SUPABASE_PUBLISHABLE_KEY = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
 
+if (!SUPABASE_URL?.trim() || !SUPABASE_PUBLISHABLE_KEY?.trim()) {
+  throw new Error(
+    'Missing VITE_SUPABASE_URL or VITE_SUPABASE_PUBLISHABLE_KEY. Copy .env.example → .env, set your Supabase keys, then restart npm run dev.',
+  );
+}
+
+/** Drop auth tokens from other Supabase projects (e.g. after migrating off a deleted project). */
+function purgeStaleSupabaseAuth(currentProjectRef: string) {
+  if (typeof localStorage === 'undefined' || !currentProjectRef) return;
+  try {
+    const suffix = '-auth-token';
+    const keysToRemove: string[] = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (!key?.startsWith('sb-') || !key.endsWith(suffix)) continue;
+      const ref = key.slice(3, -suffix.length);
+      if (ref && ref !== currentProjectRef) keysToRemove.push(key);
+    }
+    keysToRemove.forEach((key) => localStorage.removeItem(key));
+  } catch {
+    /* ignore storage errors */
+  }
+}
+
+const projectRef =
+  import.meta.env.VITE_SUPABASE_PROJECT_ID?.trim() ||
+  (() => {
+    try {
+      return new URL(SUPABASE_URL).hostname.split('.')[0] ?? '';
+    } catch {
+      return '';
+    }
+  })();
+
+purgeStaleSupabaseAuth(projectRef);
+
 // Import the supabase client like this:
 // import { supabase } from "@/integrations/supabase/client";
 

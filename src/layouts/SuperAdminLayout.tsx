@@ -3,12 +3,13 @@ import { useLocation } from 'react-router-dom';
 import {
   LayoutDashboard, Users, Stethoscope, Activity, ChevronDown, ChevronRight, Shield,
 } from 'lucide-react';
-import { NexusShell, type NexusNavSection } from '@/components/design/NexusShell';
+import { MMShell, type MMNavSection } from '@/components/design/MMShell';
 import { useAuth } from '@/hooks/useAuth';
 import { getAdminPageMeta } from '@/lib/adminPageMeta';
+import { prefetchListRoute } from '@/lib/prefetchLists';
 import { cn } from '@/lib/utils';
 
-const sections: NexusNavSection[] = [
+const sections: MMNavSection[] = [
   {
     title: 'General',
     items: [
@@ -50,16 +51,17 @@ export function SuperAdminLayout({ children, title, backTo, headerActions }: Sup
   const pageBackTo = backTo !== undefined ? backTo : routeMeta?.backTo;
 
   return (
-    <NexusShell
+    <MMShell
       portalLabel="Platform Admin"
       portalBadge={isSuperAdmin ? 'Super Admin' : 'Admin'}
       sections={sections}
       pageTitle={pageTitle}
       backTo={pageBackTo}
       headerActions={headerActions}
+      onNavPrefetch={prefetchListRoute}
     >
       {children}
-    </NexusShell>
+    </MMShell>
   );
 }
 

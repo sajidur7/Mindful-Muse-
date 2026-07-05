@@ -96,7 +96,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (!s?.user) setLoading(false);
     });
 
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, s) => {
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, s) => {
       if (!mounted) return;
       setSession(s);
       setUser(s?.user ?? null);
@@ -104,6 +104,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setRole(null);
         setDoctorStatus(null);
         setAdminApprovalStatus(null);
+        setLoading(false);
+      }
+      if (event === 'SIGNED_OUT' || event === 'USER_DELETED') {
         setLoading(false);
       }
     });

@@ -4,6 +4,7 @@ import { motion } from 'framer-motion';
 import { toast } from 'sonner';
 import { formatDistanceToNow } from 'date-fns';
 import { AlertTriangle } from 'lucide-react';
+import { useQueryClient } from '@tanstack/react-query';
 import { DoctorLayout } from '@/layouts/DoctorLayout';
 import { MMCard, MMCardBody, MMEmptyState } from '@/components/design/MMPageHeader';
 import { RiskBadge } from '@/components/clinical/RiskBadge';
@@ -17,6 +18,7 @@ import { cn } from '@/lib/utils';
 
 export default function CrisisAlerts() {
   const { doctor } = useDoctorProfile();
+  const queryClient = useQueryClient();
   const [alerts, setAlerts] = useState<DoctorCrisisAlertRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'resolved'>('all');
@@ -41,10 +43,16 @@ export default function CrisisAlerts() {
 
   useEffect(() => { void load(); }, [load]);
 
+  const invalidateDoctorLists = useCallback(() => {
+    void queryClient.invalidateQueries({ queryKey: ['doctor', 'patients'] });
+    void queryClient.invalidateQueries({ queryKey: ['doctor', 'dashboard-stats'] });
+  }, [queryClient]);
+
   const acknowledge = async (id: string) => {
     try {
       await updateDoctorCrisisAlertApi(id, 'acknowledged');
       toast.success('Alert acknowledged');
+      invalidateDoctorLists();
       load();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Update failed');
@@ -55,6 +63,7 @@ export default function CrisisAlerts() {
     try {
       await updateDoctorCrisisAlertApi(id, 'resolved');
       toast.success('Alert resolved');
+      invalidateDoctorLists();
       load();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Update failed');
@@ -67,7 +76,7 @@ export default function CrisisAlerts() {
     return a.status === 'resolved';
   });
 
-  const pendingCount = alerts.filter((a) => ['pending', 'sent'].includes(a.status)).length;
+  const pendingCount = alerts.filter((a) => ['pending', 'sent', 'acknowledged'].includes(a.status)).length;
 
   return (
     <DoctorLayout

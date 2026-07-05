@@ -4,11 +4,12 @@ import {
   LayoutDashboard, Users, FileText, AlertTriangle, Settings,
   Bell, Sparkles,
 } from 'lucide-react';
-import { NexusShell, type NexusNavSection } from '@/components/design/NexusShell';
+import { MMShell, type MMNavSection } from '@/components/design/MMShell';
 import { useDoctorProfile } from '@/hooks/useClinical';
 import { getDoctorPageMeta } from '@/lib/doctorPageMeta';
+import { prefetchListRoute } from '@/lib/prefetchLists';
 
-const sections: NexusNavSection[] = [
+const sections: MMNavSection[] = [
   {
     title: 'General',
     items: [
@@ -52,7 +53,7 @@ export function DoctorLayout({ children, title, backTo, headerActions }: DoctorL
   const pageBackTo = backTo !== undefined ? backTo : routeMeta?.backTo;
 
   return (
-    <NexusShell
+    <MMShell
       portalLabel="Clinical Portal"
       portalBadge={doctor?.doctor_id ?? undefined}
       portalSubtext={doctor?.clinic_name ?? undefined}
@@ -60,8 +61,9 @@ export function DoctorLayout({ children, title, backTo, headerActions }: DoctorL
       pageTitle={pageTitle}
       backTo={pageBackTo}
       headerActions={headerActions}
+      onNavPrefetch={(to) => prefetchListRoute(to, { doctorId: doctor?.id })}
     >
       {children}
-    </NexusShell>
+    </MMShell>
   );
 }

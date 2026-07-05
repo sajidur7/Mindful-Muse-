@@ -144,5 +144,10 @@ export async function refreshPatientWellnessScore(
     { onConflict: "patient_id" },
   );
 
+  if (scores.risk_level === "high" || scores.risk_level === "critical") {
+    const { flagCrisisFromWellnessScore } = await import("./crisisAlerts");
+    await flagCrisisFromWellnessScore(admin, patientId, scores);
+  }
+
   return scores;
 }

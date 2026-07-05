@@ -8,6 +8,7 @@ export async function chatWithTool<T>(
   toolDescription: string,
   parameters: Record<string, unknown>,
   temperature = 0.7,
+  maxTokens = 800,
 ): Promise<T> {
   if (!OPENAI_API_KEY) {
     throw new Error("OPENAI_API_KEY is not configured");
@@ -22,6 +23,7 @@ export async function chatWithTool<T>(
     body: JSON.stringify({
       model: OPENAI_MODEL,
       temperature,
+      max_tokens: maxTokens,
       messages: [
         { role: "system", content: systemPrompt },
         { role: "user", content: userMessage },

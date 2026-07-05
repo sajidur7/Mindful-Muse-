@@ -1,4 +1,4 @@
-import { openai } from "./openai";
+import { openai, OPENAI_MODEL } from "./openai";
 import { ASSESSMENT_TEMPLATE_META } from "./assessmentMetadata";
 
 export async function generateAssessmentSummary(params: {
@@ -22,9 +22,9 @@ export async function generateAssessmentSummary(params: {
   if (process.env.OPENAI_API_KEY) {
     try {
       const ai = await openai.chat.completions.create({
-        model: "gpt-4o-mini",
+        model: OPENAI_MODEL,
         temperature: 0.3,
-        max_tokens: 200,
+        max_tokens: 180,
         messages: [
           {
             role: "system",

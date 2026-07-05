@@ -5,6 +5,7 @@ export type AdminPatientDoctor = {
   id: string;
   name: string | null;
   doctor_id: string | null;
+  doctor_code: string | null;
   email: string | null;
 };
 

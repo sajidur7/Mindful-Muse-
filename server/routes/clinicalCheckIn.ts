@@ -11,6 +11,7 @@ import {
   upsertEarlyWarningFromCheckIn,
   validateClinicalPayload,
 } from "../lib/clinicalCheckIn.js";
+import { refreshPatientWellnessScore } from "../lib/wellnessScore";
 
 const DUPLICATE_MSG =
   "You already completed today's check-in. Try again tomorrow, or use Journal to write about your mood.";
@@ -184,6 +185,7 @@ export async function handlePatientClinicalCheckIn(req: Request, res: Response) 
     const doctorId = patient.assigned_doctor_id ?? null;
     await flagCrisisIfNeeded(auth.admin, patient.id, doctorId, data, analysis.riskLevel);
     await upsertEarlyWarningFromCheckIn(auth.admin, patient.id, doctorId, analysis.flags);
+    await refreshPatientWellnessScore(auth.admin, patient.id);
 
     res.json({ entry: result.data, analysis });
   } catch (e) {
